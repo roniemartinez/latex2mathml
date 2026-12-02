@@ -380,6 +380,12 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\newenvironment{wrapper}{a +}{+ c} \begin{wrapper} b \end{wrapper}",
             id="newenvironment-multi-node",
         ),
+        pytest.param(r"\text{a $x$ b}", id="issue-661-text"),
+        pytest.param(r"\mbox{a $x$ b}", id="issue-661-mbox"),
+        pytest.param(r"\textbf{a $x$ b}", id="issue-661-textbf"),
+        pytest.param(r"\text{a $x$ and $y$}", id="issue-661-text-two-formulas"),
+        pytest.param(r"\text{costs \$5}", id="issue-661-escaped-dollar"),
+        pytest.param(r"\verb|a $x$|", id="issue-661-verb"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -399,6 +405,24 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_math_in_text(command: str) -> None:
+    assert convert(command + "{a $x$ b}") == convert(command + "{a }{x}" + command + "{ b}")
 
 
 @pytest.mark.parametrize(
