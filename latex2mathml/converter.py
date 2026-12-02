@@ -59,7 +59,7 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
+MATH_MODE_PATTERN = re.compile(r"\\.|\$|[^\\$]+", re.DOTALL)
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
