@@ -60,6 +60,7 @@ OPERATORS = frozenset(
     )
 )
 MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
+GROUPING_BRACE_PATTERN = re.compile(r"(\\.)|[{}]")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -78,6 +79,30 @@ MOVABLE_LIMIT_TEXTS = {
     commands.VARLIMSUP: "lim&#x02006;sup",
     commands.VARPROJLIM: "proj&#x02006;lim",
 }
+
+
+# Commands besides \hbox whose argument LaTeX typesets as text.
+TEXT_COMMANDS = frozenset(
+    (
+        commands.CLAP,
+        commands.EMPH,
+        commands.FBOX,
+        commands.LLAP,
+        commands.MBOX,
+        commands.RLAP,
+        commands.TAG,
+        commands.TAGSTAR,
+        commands.TEXT,
+        commands.TEXTBF,
+        commands.TEXTIT,
+        commands.TEXTMD,
+        commands.TEXTNORMAL,
+        commands.TEXTRM,
+        commands.TEXTSF,
+        commands.TEXTTT,
+        commands.TEXTUP,
+    )
+)
 
 
 class Mode(enum.Enum):
@@ -312,7 +337,7 @@ class Converter:
                     if mode == Mode.TEXT:
                         if mtext is None:
                             mtext = SubElement(parent, tag, attributes)
-                        mtext.text = text.replace(" ", "&#x000A0;")
+                        mtext.text = self._text(text).replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
@@ -328,12 +353,13 @@ class Converter:
                     commands.FCOLORBOX,
                 ):
                     element = SubElement(element, "mtext")
+                text = self._text(node.text) if command in TEXT_COMMANDS else node.text
                 if command == commands.TAG:
-                    element.text = f"({node.text})"
+                    element.text = f"({text})"
                 elif command == commands.TAGSTAR:
-                    element.text = node.text
+                    element.text = text
                 else:
-                    element.text = node.text.replace(" ", "&#x000A0;")
+                    element.text = text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
         elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
             if node.delimiter != ".":
@@ -584,6 +610,11 @@ class Converter:
             if len(_alignment) - len(column_lines) == 2:
                 column_lines.append("none")
         return _alignment, " ".join(column_lines)
+
+    @staticmethod
+    def _text(text: str) -> str:
+        # Drops the braces that only group, keeping escaped ones (\{ and \}) as they are.
+        return GROUPING_BRACE_PATTERN.sub(r"\1", text)
 
     @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:

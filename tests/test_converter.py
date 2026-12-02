@@ -380,6 +380,15 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\newenvironment{wrapper}{a +}{+ c} \begin{wrapper} b \end{wrapper}",
             id="newenvironment-multi-node",
         ),
+        pytest.param(r"\text{a {b} c}", id="issue-660-text"),
+        pytest.param(r"\mbox{a {b} c}", id="issue-660-mbox"),
+        pytest.param(r"\hbox{a {b} c}", id="issue-660-hbox"),
+        pytest.param(r"\hbox{a $\frac{1}{2}$}", id="issue-660-hbox-math"),
+        pytest.param(r"\textbf{{a}b}", id="issue-660-textbf"),
+        pytest.param(r"\fbox{a{b}}", id="issue-660-fbox"),
+        pytest.param(r"\tag{a{b}}", id="issue-660-tag"),
+        pytest.param(r"\text{a \{ b}", id="issue-660-escaped-brace"),
+        pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -399,6 +408,33 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\clap",
+        r"\emph",
+        r"\fbox",
+        r"\hbox",
+        r"\llap",
+        r"\mbox",
+        r"\rlap",
+        r"\tag",
+        r"\tag*",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_braces_in_text_only_group(command: str) -> None:
+    assert convert(command + "{a {b} c}") == convert(command + "{a b c}")
 
 
 @pytest.mark.parametrize(
