@@ -1723,6 +1723,21 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"\begin{array}[t]{c} a \end{array}",
+            [Node(token=r"\array", children=(Node(token="a"),), alignment="c")],
+            id="issue-665-array-position",
+        ),
+        pytest.param(
+            r"\begin{array}[t {c} a \end{array}",
+            [Node(token=r"\array", children=(), alignment="")],
+            id="issue-665-array-position-not-closed",
+        ),
+        pytest.param(
+            r"\begin{array}\end{array}",
+            [Node(token=r"\array", children=(), alignment="")],
+            id="empty-array-environment",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
