@@ -3,7 +3,6 @@ import enum
 import re
 from typing import Iterable, Iterator, Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
-from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
 from latex2mathml.symbols_parser import convert_symbol
@@ -60,6 +59,8 @@ OPERATORS = frozenset(
     )
 )
 MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
+CHARACTER_REFERENCE_PATTERN = re.compile(r"&amp;(#x[0-9A-Fa-f]+;)")
+TEXT_ESCAPE_PATTERN = re.compile(r"\\([#$%&_{}])|(\\.)")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -78,6 +79,30 @@ MOVABLE_LIMIT_TEXTS = {
     commands.VARLIMSUP: "lim&#x02006;sup",
     commands.VARPROJLIM: "proj&#x02006;lim",
 }
+
+
+# Commands besides \hbox whose argument LaTeX typesets as text.
+TEXT_COMMANDS = frozenset(
+    (
+        commands.CLAP,
+        commands.EMPH,
+        commands.FBOX,
+        commands.LLAP,
+        commands.MBOX,
+        commands.RLAP,
+        commands.TAG,
+        commands.TAGSTAR,
+        commands.TEXT,
+        commands.TEXTBF,
+        commands.TEXTIT,
+        commands.TEXTMD,
+        commands.TEXTNORMAL,
+        commands.TEXTRM,
+        commands.TEXTSF,
+        commands.TEXTTT,
+        commands.TEXTUP,
+    )
+)
 
 
 class Mode(enum.Enum):
@@ -109,7 +134,9 @@ class Converter:
 
     @staticmethod
     def _convert(tree: Element) -> str:
-        return unescape(tostring(tree, encoding="unicode"))
+        # The tree holds the character references the converter writes (&#x...;) as text, which tostring escapes.
+        # Only those are turned back into references: the &, < and > of the formula's own text stay escaped.
+        return CHARACTER_REFERENCE_PATTERN.sub(r"&\1", tostring(tree, encoding="unicode"))
 
     def _convert_matrix(
         self, nodes: Iterator[Node], parent: Element, command: str, alignment: Optional[str] = None
@@ -312,7 +339,7 @@ class Converter:
                     if mode == Mode.TEXT:
                         if mtext is None:
                             mtext = SubElement(parent, tag, attributes)
-                        mtext.text = text.replace(" ", "&#x000A0;")
+                        mtext.text = self._text(text).replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
@@ -328,12 +355,13 @@ class Converter:
                     commands.FCOLORBOX,
                 ):
                     element = SubElement(element, "mtext")
+                text = self._text(node.text) if command in TEXT_COMMANDS else node.text
                 if command == commands.TAG:
-                    element.text = f"({node.text})"
+                    element.text = f"({text})"
                 elif command == commands.TAGSTAR:
-                    element.text = node.text
+                    element.text = text
                 else:
-                    element.text = node.text.replace(" ", "&#x000A0;")
+                    element.text = text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
         elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
             if node.delimiter != ".":
@@ -584,6 +612,11 @@ class Converter:
             if len(_alignment) - len(column_lines) == 2:
                 column_lines.append("none")
         return _alignment, " ".join(column_lines)
+
+    @staticmethod
+    def _text(text: str) -> str:
+        # Writes the characters LaTeX escapes in text (\# \$ \% \& \_ \{ \}) without their backslash.
+        return TEXT_ESCAPE_PATTERN.sub(r"\1\2", text)
 
     @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:
