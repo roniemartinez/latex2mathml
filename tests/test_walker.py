@@ -1723,6 +1723,36 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"\genfrac{(}{)}{0pt}{1}{a}{b}",
+            [
+                Node(token=r"\textstyle"),
+                Node(
+                    token=r"\genfrac",
+                    children=(
+                        Node(token="{}", children=(Node(token="a"),)),
+                        Node(token="{}", children=(Node(token="b"),)),
+                    ),
+                    delimiter="()",
+                    attributes={"linethickness": "0pt"},
+                ),
+            ],
+            id="issue-664-genfrac-braced-delimiters",
+        ),
+        pytest.param(
+            r"\genfrac{}{}{}{}{a}{b}",
+            [
+                Node(
+                    token=r"\genfrac",
+                    children=(
+                        Node(token="{}", children=(Node(token="a"),)),
+                        Node(token="{}", children=(Node(token="b"),)),
+                    ),
+                    delimiter="..",
+                ),
+            ],
+            id="issue-664-genfrac-empty-arguments",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
