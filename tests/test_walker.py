@@ -1,4 +1,5 @@
 import string
+from itertools import product
 from typing import Any, Union
 
 import pytest
@@ -14,6 +15,7 @@ from latex2mathml.exceptions import (
     InvalidWidthError,
     LimitsMustFollowMathOperatorError,
     MaxMacroDepthExceededError,
+    MaxMacroExpansionsExceededError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
     NoAvailableTokensError,
@@ -1730,6 +1732,26 @@ from latex2mathml.walker import Node, walk
         pytest.param(r"\beginx", [Node(token=r"\beginx")], id="issue-663-command-named-begin-something"),
         pytest.param(r"\verbab", [Node(token=r"\verbab")], id="issue-663-command-named-verb-something"),
         pytest.param(r"x\not", [Node(token="x"), Node(token=r"\not")], id="issue-663-not-at-the-end"),
+        pytest.param(
+            r"\def\a{x}" + r"\a" * 101,
+            [Node(token="x")] * 101,
+            id="issue-663-macro-used-more-times-than-the-depth-limit",
+        ),
+        pytest.param(
+            r"\def\a{x}" + r"\a" * 60 + "{" + r"\a" * 60 + "}",
+            [Node(token="x")] * 60 + [Node(token="{}", children=(Node(token="x"),) * 60)],
+            id="issue-663-macro-used-in-and-outside-a-group",
+        ),
+        pytest.param(
+            r"\def\A{ab}x^\A",
+            [Node(token="^", children=(Node(token="x"), Node(token="a"))), Node(token="b")],
+            id="issue-678-macro-as-superscript",
+        ),
+        pytest.param(
+            r"\def\A{ab}\sqrt\A",
+            [Node(token=r"\sqrt", children=(Node(token="a"),)), Node(token="b")],
+            id="issue-678-macro-as-radicand",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1777,6 +1799,7 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"\genfrac", NoAvailableTokensError, id="issue-663-genfrac-without-delimiters"),
         pytest.param(r"\genfrac(", NoAvailableTokensError, id="issue-663-genfrac-without-second-delimiter"),
         pytest.param(r"\genfrac(){0pt}", NoAvailableTokensError, id="issue-663-genfrac-without-style"),
+        pytest.param(r"\genfrac(){0pt}{}ab", InvalidStyleForGenfracError, id="issue-663-genfrac-empty-style"),
         pytest.param(r"\verb", NoAvailableTokensError, id="issue-663-verb-without-delimiter"),
         pytest.param(r"\verb|a", NoAvailableTokensError, id="issue-663-verb-without-closing-delimiter"),
         pytest.param(r"\newcommand", NoAvailableTokensError, id="issue-663-newcommand-without-name"),
@@ -1831,6 +1854,7 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(
             r"\newcommand{\A}{\sqrt\A}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-sqrt"
         ),
+        pytest.param(r"\def\A{\not\A}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-not"),
         pytest.param(
             r"\def\A{\begin{matrix}\A\end{matrix}}\A",
             MaxMacroDepthExceededError,
@@ -1840,6 +1864,12 @@ def test_walk(latex: str, expected: list) -> None:
             r"\newenvironment{r}{\begin{r}}{\end{r}}\begin{r}x\end{r}",
             MaxMacroDepthExceededError,
             id="issue-663-environment-recursion",
+        ),
+        pytest.param(
+            r"\def\a{x}\def\b{\a\a}\def\c{\b\b}\def\d{\c\c}\def\e{\d\d}\def\f{\e\e}\def\g{\f\f}\def\h{\g\g}"
+            r"\def\i{\h\h}\def\j{\i\i}\def\k{\j\j}\k",
+            MaxMacroExpansionsExceededError,
+            id="issue-663-macro-doubling",
         ),
     ],
 )
@@ -1852,3 +1882,41 @@ def test_macro_recursion_error() -> None:
     with pytest.raises(MaxMacroDepthExceededError, match=r"^Maximum macro expansion depth \(100\) exceeded$") as error:
         walk(r"\def\a{\a}\a")
     assert isinstance(error.value, RecursionError)
+
+
+def _nested_macros(count: int) -> str:
+    names = [r"\level" + "".join(letters) for letters in product("abcdefghij", repeat=3)][:count]
+    definitions = "".join(rf"\def{name}{{{inner}}}" for name, inner in zip(names, [*names[1:], "x"]))
+    return definitions + names[0]
+
+
+def test_macro_depth_limit() -> None:
+    assert walk(_nested_macros(100)) == [Node(token="x")]
+    with pytest.raises(MaxMacroDepthExceededError):
+        walk(_nested_macros(101))
+
+
+@pytest.mark.parametrize(
+    ("definition", "use"),
+    [
+        pytest.param(r"\def\a{x}", r"\a", id="macro"),
+        pytest.param(r"\newenvironment{e}{}{}", r"\begin{e}x\end{e}", id="environment"),
+    ],
+)
+def test_macro_expansion_limit(definition: str, use: str) -> None:
+    assert walk(definition + use * 1000) == [Node(token="x")] * 1000
+    with pytest.raises(
+        MaxMacroExpansionsExceededError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"
+    ) as error:
+        walk(definition + use * 1001)
+    assert isinstance(error.value, RecursionError)
+
+
+@pytest.mark.parametrize(("inside", "error"), [pytest.param(499, False, id="1000"), pytest.param(500, True, id="1001")])
+def test_macro_expansions_in_an_environment_count_toward_the_limit(inside: int, error: bool) -> None:
+    latex = r"\newenvironment{e}{}{}\def\a{x}\begin{e}" + r"\a" * inside + r"\end{e}" + r"\a" * 500
+    if error:
+        with pytest.raises(MaxMacroExpansionsExceededError):
+            walk(latex)
+    else:
+        assert walk(latex) == [Node(token="{}", children=(Node(token="x"),) * inside)] + [Node(token="x")] * 500
