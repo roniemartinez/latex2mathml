@@ -1729,7 +1729,7 @@ from latex2mathml.walker import Node, walk
         pytest.param(r"\begin", [Node(token=r"\begin")], id="issue-663-begin-without-name"),
         pytest.param(r"\beginx", [Node(token=r"\beginx")], id="issue-663-command-named-begin-something"),
         pytest.param(r"\verbab", [Node(token=r"\verbab")], id="issue-663-command-named-verb-something"),
-        pytest.param(r"\not\def\a{}", [Node(token=r"\not")], id="issue-663-not-argument-is-a-definition"),
+        pytest.param(r"x\not", [Node(token="x"), Node(token=r"\not")], id="issue-663-not-at-the-end"),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1816,6 +1816,31 @@ def test_walk(latex: str, expected: list) -> None:
             r"\sqrt[2]\def\a{}", NoAvailableTokensError, id="issue-663-sqrt-with-index-argument-is-a-definition"
         ),
         pytest.param(r"\root 2 \of\def\a{}", NoAvailableTokensError, id="issue-663-root-argument-is-a-definition"),
+        pytest.param(r"\not\def\a{}", NoAvailableTokensError, id="issue-663-not-argument-is-a-definition"),
+        pytest.param(r"\not\frac", NoAvailableTokensError, id="issue-663-not-operand-without-arguments"),
+        pytest.param(r"\not\text", NoAvailableTokensError, id="issue-663-not-operand-without-text"),
+        pytest.param(r"x^\frac", NoAvailableTokensError, id="issue-663-superscript-without-arguments"),
+        pytest.param(r"x_\text", NoAvailableTokensError, id="issue-663-subscript-without-text"),
+        pytest.param(r"\def\A{{\A}}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-a-group"),
+        pytest.param(
+            r"\def\A{\frac\A1}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-an-argument"
+        ),
+        pytest.param(
+            r"\def\A{\left(\A\right)}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-left-right"
+        ),
+        pytest.param(
+            r"\newcommand{\A}{\sqrt\A}\A", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-sqrt"
+        ),
+        pytest.param(
+            r"\def\A{\begin{matrix}\A\end{matrix}}\A",
+            MaxMacroDepthExceededError,
+            id="issue-663-macro-recursion-through-an-environment",
+        ),
+        pytest.param(
+            r"\newenvironment{r}{\begin{r}}{\end{r}}\begin{r}x\end{r}",
+            MaxMacroDepthExceededError,
+            id="issue-663-environment-recursion",
+        ),
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
