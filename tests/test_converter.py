@@ -54,6 +54,16 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\begin{array}{cr} 1 & 2 \\ 3 & 4 \\ \hline 5 & 6 \\ \hdashline 7 & 8 \end{array}",
             id="array-with-horizontal-lines",
         ),
+        pytest.param(r"\begin{matrix} a & ^2 \end{matrix}", id="superscript-after-a-cell-boundary"),
+        pytest.param(r"\begin{matrix} a \\ _2 \end{matrix}", id="subscript-after-a-row-boundary"),
+        pytest.param(r"\matrix{a \cr ^2}", id="superscript-after-cr"),
+        pytest.param(r"\begin{matrix} a & ' \end{matrix}", id="prime-after-a-cell-boundary"),
+        pytest.param(r"\begin{array}{c} \hline ^2 \end{array}", id="superscript-after-hline"),
+        pytest.param(r"\begin{array}{c} \hdashline ^2 \end{array}", id="superscript-after-hdashline"),
+        pytest.param(r"\begin{matrix} a & b \over c & d \end{matrix}", id="over-within-a-cell"),
+        pytest.param(r"\begin{matrix} a \\ b \choose c \\ d \end{matrix}", id="choose-within-a-row"),
+        pytest.param(r"\begin{matrix} a & \color{red} b & c \end{matrix}", id="color-within-a-cell"),
+        pytest.param(r"{a \over b} \\ c", id="over-in-a-group-before-a-row-boundary"),
         pytest.param(
             r"""\begin{bmatrix}
              a_{1,1} & a_{1,2} & \cdots & a_{1,n} \\

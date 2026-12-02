@@ -21,6 +21,8 @@ from latex2mathml.tokenizer import tokenize
 
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
+# What ends a cell or a row of a table: nothing before one is the operand, numerator or argument of what follows it.
+CELL_BOUNDARIES = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN, commands.HLINE, commands.HDASHLINE)
 
 
 class Node(NamedTuple):
@@ -46,6 +48,7 @@ def _walk(
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     depth: int = 0,
+    stops: tuple[str, ...] = (),
 ) -> list[Node]:
     _macros = {} if macros is None else macros
     group: list[Node] = []
@@ -58,6 +61,9 @@ def _walk(
             if terminator == commands.RIGHT:
                 delimiter = next(tokens)
             group.append(Node(token=token, delimiter=delimiter))
+            break
+        elif token in stops:
+            group.append(Node(token=token))
             break
         elif (token == commands.RIGHT != terminator) or (token == commands.MIDDLE and terminator != commands.RIGHT):
             raise ExtraLeftOrMissingRightError
@@ -75,10 +81,8 @@ def _walk(
                 children = children[:-1]
             node = Node(token=commands.BRACES, children=children)
         elif token in (commands.SUBSCRIPT, commands.SUPERSCRIPT):
-            try:
-                previous = group.pop()
-            except IndexError:
-                previous = Node(token="")  # left operand can be empty if not present
+            # the left operand is empty at the start of a group, a cell or a row
+            previous = group.pop() if _cell_start(group) < len(group) else Node(token="")
 
             if token == previous.token == commands.SUBSCRIPT:
                 raise DoubleSubscriptsError
@@ -92,11 +96,10 @@ def _walk(
             modifier = None
             if previous.token in (commands.LIMITS, commands.NOLIMITS):
                 modifier = previous.token
-                try:
-                    previous = group.pop()
-                    if not previous.token.startswith("\\"):  # TODO: Complete list of operators
-                        raise LimitsMustFollowMathOperatorError
-                except IndexError:
+                if _cell_start(group) == len(group):
+                    raise LimitsMustFollowMathOperatorError
+                previous = group.pop()
+                if not previous.token.startswith("\\"):  # TODO: Complete list of operators
                     raise LimitsMustFollowMathOperatorError
             elif block and previous.token in (commands.SUMMATION, commands.PRODUCT):
                 # block summation and product should result in limited sub/sup
@@ -139,10 +142,8 @@ def _walk(
                     modifier = previous.token
                 node = Node(token=token, children=(previous, *children), modifier=modifier)
         elif token == commands.APOSTROPHE:
-            try:
-                previous = group.pop()
-            except IndexError:
-                previous = Node(token="")  # left operand can be empty if not present
+            # the left operand is empty at the start of a group, a cell or a row
+            previous = group.pop() if _cell_start(group) < len(group) else Node(token="")
 
             prev_is_super_with_children = (
                 previous.token == commands.SUPERSCRIPT and previous.children is not None and len(previous.children) >= 2
@@ -259,13 +260,15 @@ def _walk(
             node = Node(token=token, text=args[-1], attributes=attributes)
         elif token == commands.COLOR:
             attributes = {"mathcolor": next(tokens)}
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros))
+            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES))
             sibling = None
-            if len(children) and children[-1].token == terminator:
+            if len(children) and children[-1].token in (terminator, *CELL_BOUNDARIES):
                 children, sibling = children[:-1], children[-1]
             group.append(Node(token=token, children=children, attributes=attributes))
             if sibling:
                 group.append(sibling)
+                if sibling.token != terminator:
+                    continue  # a cell or row boundary: the rest of the table follows
             break
         elif token in (commands.LEFTROOT, commands.UPROOT):
             # Consume the numeric argument but discard — MathML has no root index positioning
@@ -347,32 +350,37 @@ def _walk(
             elif token in (commands.ATOP, commands.BRACE, commands.BRACK, commands.CHOOSE):
                 attributes = {"linethickness": "0"}
 
-            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros))
+            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES))
 
             sibling = None
-            if len(denominator) and denominator[-1].token == terminator:
+            if len(denominator) and denominator[-1].token in (terminator, *CELL_BOUNDARIES):
                 denominator, sibling = denominator[:-1], denominator[-1]
+            start = _cell_start(group)
+            numerator = group[start:]
 
             if len(denominator) == 0:
                 if token in (commands.BRACE, commands.BRACK):
                     denominator = (Node(token=commands.BRACES, children=()),)
                 else:
                     raise DenominatorNotFoundError
-            if len(group) == 0:
+            if len(numerator) == 0:
                 if token in (commands.BRACE, commands.BRACK):
-                    group = [Node(token=commands.BRACES, children=())]
+                    numerator = [Node(token=commands.BRACES, children=())]
                 else:
                     raise NumeratorNotFoundError
             if len(denominator) > 1:
                 denominator = (Node(token=commands.BRACES, children=denominator),)
 
-            if len(group) == 1:
-                children = (*group, *denominator)
+            if len(numerator) == 1:
+                children = (*numerator, *denominator)
             else:
-                children = (Node(token=commands.BRACES, children=tuple(group)), *denominator)
-            group = [Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter)]
+                children = (Node(token=commands.BRACES, children=tuple(numerator)), *denominator)
+            frac = Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter)
+            group = [*group[:start], frac]
             if sibling is not None:
                 group.append(sibling)
+                if sibling.token != terminator:
+                    continue  # a cell or row boundary: the rest of the table follows
             break
         elif token == commands.SQRT:
             root_nodes = None
@@ -496,6 +504,14 @@ def _walk(
     if not has_available_tokens:
         raise NoAvailableTokensError
     return group
+
+
+def _cell_start(group: list[Node]) -> int:
+    """The index in the group where its current cell or row begins: after the last cell boundary."""
+    for index in range(len(group) - 1, -1, -1):
+        if group[index].token in CELL_BOUNDARIES:
+            return index + 1
+    return 0
 
 
 def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
