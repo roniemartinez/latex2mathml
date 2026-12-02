@@ -389,6 +389,8 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\tag{a{b}}", id="issue-660-tag"),
         pytest.param(r"\text{a \{ b}", id="issue-660-escaped-brace"),
         pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
+        pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
+        pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -410,6 +412,13 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
 
 
+@pytest.mark.parametrize(
+    ("grouped", "plain"),
+    [
+        pytest.param("{a {b} c}", "{a b c}", id="group"),
+        pytest.param(r"{\\{a}}", r"{\\a}", id="group-after-backslash-pair"),
+    ],
+)
 @pytest.mark.parametrize(
     "command",
     [
@@ -433,8 +442,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         r"\textup",
     ],
 )
-def test_braces_in_text_only_group(command: str) -> None:
-    assert convert(command + "{a {b} c}") == convert(command + "{a b c}")
+def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:
+    assert convert(command + grouped) == convert(command + plain)
 
 
 @pytest.mark.parametrize(
