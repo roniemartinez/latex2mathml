@@ -82,7 +82,7 @@ def _walk(
             node = Node(token=commands.BRACES, children=children)
         elif token in (commands.SUBSCRIPT, commands.SUPERSCRIPT):
             # the left operand is empty at the start of a group, a cell or a row
-            previous = group.pop() if _cell_start(group) < len(group) else Node(token="")
+            previous = Node(token="") if _at_cell_start(group) else group.pop()
 
             if token == previous.token == commands.SUBSCRIPT:
                 raise DoubleSubscriptsError
@@ -96,7 +96,7 @@ def _walk(
             modifier = None
             if previous.token in (commands.LIMITS, commands.NOLIMITS):
                 modifier = previous.token
-                if _cell_start(group) == len(group):
+                if _at_cell_start(group):
                     raise LimitsMustFollowMathOperatorError
                 previous = group.pop()
                 if not previous.token.startswith("\\"):  # TODO: Complete list of operators
@@ -143,7 +143,7 @@ def _walk(
                 node = Node(token=token, children=(previous, *children), modifier=modifier)
         elif token == commands.APOSTROPHE:
             # the left operand is empty at the start of a group, a cell or a row
-            previous = group.pop() if _cell_start(group) < len(group) else Node(token="")
+            previous = Node(token="") if _at_cell_start(group) else group.pop()
 
             prev_is_super_with_children = (
                 previous.token == commands.SUPERSCRIPT and previous.children is not None and len(previous.children) >= 2
@@ -267,8 +267,8 @@ def _walk(
             group.append(Node(token=token, children=children, attributes=attributes))
             if sibling:
                 group.append(sibling)
-                if sibling.token != terminator:
-                    continue  # a cell or row boundary: the rest of the table follows
+                if sibling.token != terminator and sibling.token not in stops:
+                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
             break
         elif token in (commands.LEFTROOT, commands.UPROOT):
             # Consume the numeric argument but discard — MathML has no root index positioning
@@ -379,8 +379,8 @@ def _walk(
             group = [*group[:start], frac]
             if sibling is not None:
                 group.append(sibling)
-                if sibling.token != terminator:
-                    continue  # a cell or row boundary: the rest of the table follows
+                if sibling.token != terminator and sibling.token not in stops:
+                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
             break
         elif token == commands.SQRT:
             root_nodes = None
@@ -490,7 +490,13 @@ def _walk(
             remaining_limit = max(0, limit - len(group)) if limit else 0
             group.extend(
                 _walk(
-                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
+                    chained,
+                    terminator=terminator,
+                    block=block,
+                    macros=_macros,
+                    depth=depth + 1,
+                    limit=remaining_limit,
+                    stops=stops,
                 )
             )
             break
@@ -504,6 +510,11 @@ def _walk(
     if not has_available_tokens:
         raise NoAvailableTokensError
     return group
+
+
+def _at_cell_start(group: list[Node]) -> bool:
+    """Whether the group is empty or ends in a cell boundary, so that its current cell or row has nothing yet."""
+    return not group or group[-1].token in CELL_BOUNDARIES
 
 
 def _cell_start(group: list[Node]) -> int:

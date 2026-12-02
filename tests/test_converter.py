@@ -65,6 +65,17 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\begin{matrix} a & \color{red} b & c \end{matrix}", id="color-within-a-cell"),
         pytest.param(r"{a \over b} \\ c", id="over-in-a-group-before-a-row-boundary"),
         pytest.param(
+            r"\begin{matrix} a \over \color{red} b & c \end{matrix}", id="color-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(
+            r"\begin{matrix} a \over \color{red} b \\ c \end{matrix}", id="color-in-a-denominator-within-a-row"
+        ),
+        pytest.param(r"\begin{matrix} \color{red} a \over b & c \end{matrix}", id="over-after-color-within-a-cell"),
+        pytest.param(
+            r"\def\x{b} \begin{matrix} a \over \x & c \end{matrix}", id="macro-in-a-denominator-within-a-cell"
+        ),
+        pytest.param(r"\def\x{b} \begin{matrix} \color{red} \x & c \end{matrix}", id="macro-after-color-within-a-cell"),
+        pytest.param(
             r"""\begin{bmatrix}
              a_{1,1} & a_{1,2} & \cdots & a_{1,n} \\
              a_{2,1} & a_{2,2} & \cdots & a_{2,n} \\
