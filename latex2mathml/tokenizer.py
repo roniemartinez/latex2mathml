@@ -2,6 +2,7 @@ import re
 from typing import Iterator
 
 from latex2mathml import commands
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
 
 UNITS = ("in", "mm", "cm", "pt", "em", "ex", "pc", "bp", "dd", "cc", "sp", "mu")
@@ -38,11 +39,13 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     :param skip_comments: Flag to skip comments (default=True).
     """
     for match in PATTERN.finditer(latex_string):
-        tokens = tuple(filter(lambda x: x is not None, match.groups()))
-        if tokens[0].startswith(commands.VERB):
+        if match.group("verb") is not None:
             yield commands.VERB
-            yield tokens[2]  # verb_content
+            yield match.group("verb_content")
             continue
+        tokens = tuple(filter(lambda x: x is not None, match.groups()))
+        if tokens[0] == commands.VERB:
+            raise NoAvailableTokensError  # \verb without its closing delimiter
         if tokens[0].startswith(commands.MATH) and tokens[0] not in commands.MATH_NON_FONT_COMMANDS:
             full_math = "".join(tokens)
             symbol = convert_symbol(full_math)

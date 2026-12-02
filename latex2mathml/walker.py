@@ -8,9 +8,11 @@ from latex2mathml.exceptions import (
     DoubleSuperscriptsError,
     ExtraLeftOrMissingRightError,
     InvalidAlignmentError,
+    InvalidNumberOfArgumentsError,
     InvalidStyleForGenfracError,
     InvalidWidthError,
     LimitsMustFollowMathOperatorError,
+    MaxMacroDepthExceededError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
     NoAvailableTokensError,
@@ -56,13 +58,13 @@ def _walk(
         if token == terminator:
             delimiter = None
             if terminator == commands.RIGHT:
-                delimiter = next(tokens)
+                delimiter = _next_token(tokens)
             group.append(Node(token=token, delimiter=delimiter))
             break
         elif (token == commands.RIGHT != terminator) or (token == commands.MIDDLE and terminator != commands.RIGHT):
             raise ExtraLeftOrMissingRightError
         elif token == commands.LEFT:
-            delimiter = next(tokens)
+            delimiter = _next_token(tokens)
             children = tuple(
                 _walk(tokens, terminator=commands.RIGHT, macros=_macros)
             )  # make \right as a child of \left
@@ -185,7 +187,7 @@ def _walk(
             node = Node(token=token, children=children)
         elif token == commands.NOT:
             try:
-                next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                next_node = _arguments(tokens, 1, terminator, _macros)[0]
                 if next_node.token.startswith("\\"):
                     negated_symbol = r"\n" + next_node.token[1:]
                     symbol = convert_symbol(negated_symbol)
@@ -199,7 +201,7 @@ def _walk(
             except NoAvailableTokensError:
                 node = Node(token=token)
         elif token in commands.EXTENSIBLE_ARROWS:
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            children = _arguments(tokens, 1, terminator, _macros)
             if children[0].token == commands.OPENING_BRACKET:
                 children = (
                     Node(
@@ -210,7 +212,7 @@ def _walk(
                 )
             node = Node(token=token, children=children)
         elif token in (commands.HSKIP, commands.HSPACE, commands.KERN, commands.MKERN, commands.MSKIP, commands.MSPACE):
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            children = _arguments(tokens, 1, terminator, _macros)
             node = Node(token=token, attributes={"width": _unwrap_token(children[0])})
         elif token in (commands.RAISE, commands.LOWER, commands.MOVELEFT, commands.MOVERIGHT):
             dim_children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
@@ -228,11 +230,11 @@ def _walk(
         elif token == commands.RULE:
             dims = []
             for _ in range(2):
-                arg = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                arg = _arguments(tokens, 1, terminator, _macros)[0]
                 dims.append(_unwrap_token(arg))
             node = Node(token=token, attributes={"width": dims[0], "height": dims[1]})
         elif token == commands.SMASH:
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            children = _arguments(tokens, 1, terminator, _macros)
             attributes = {"height": "0px", "depth": "0px"}
             if children[0].token == commands.OPENING_BRACKET:
                 opt = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
@@ -243,14 +245,14 @@ def _walk(
                 children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children, attributes=attributes)
         elif token == commands.TEXTCOLOR:
-            color = next(tokens)
+            color = _next_token(tokens)
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=commands.COLOR, children=children, attributes={"mathcolor": color})
         elif token in (commands.COLORBOX, commands.FCOLORBOX):
             arg_count = 3 if token == commands.FCOLORBOX else 2
             args = []
             for _ in range(arg_count):
-                arg_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                arg_node = _arguments(tokens, 1, terminator, _macros)[0]
                 args.append("".join(c.token for c in arg_node.children) if arg_node.children else "")
             if token == commands.FCOLORBOX:
                 attributes = {"mathbackground": args[1], "border-color": args[0]}
@@ -258,7 +260,7 @@ def _walk(
                 attributes = {"mathbackground": args[0]}
             node = Node(token=token, text=args[-1], attributes=attributes)
         elif token == commands.COLOR:
-            attributes = {"mathcolor": next(tokens)}
+            attributes = {"mathcolor": _next_token(tokens)}
             children = tuple(_walk(tokens, terminator=terminator, macros=_macros))
             sibling = None
             if len(children) and children[-1].token == terminator:
@@ -272,7 +274,7 @@ def _walk(
             tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             continue
         elif token == commands.MATHCHOICE:
-            choices = tuple(_walk(tokens, terminator=terminator, limit=4, macros=_macros))
+            choices = _arguments(tokens, 4, terminator, _macros)
             # In block (display) mode use arg 0, in inline (text) mode use arg 1
             choice = choices[0] if block else choices[1]
             if choice.children:
@@ -283,8 +285,8 @@ def _walk(
             continue
         elif token in (commands.CLASS, commands.STYLE):
             attr_name = "class" if token == commands.CLASS else "style"
-            attributes = {attr_name: next(tokens)}
-            next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+            attributes = {attr_name: _next_token(tokens)}
+            next_node = _arguments(tokens, 1, terminator, _macros)[0]
             node = next_node._replace(attributes=attributes)
         elif token in (
             *commands.BIG.keys(),
@@ -310,9 +312,9 @@ def _walk(
             commands.TEXTUP,
             commands.VERB,
         ):
-            node = Node(token=token, text=next(tokens))
+            node = Node(token=token, text=_next_token(tokens))
         elif token == commands.HREF:
-            attributes = {"href": next(tokens)}
+            attributes = {"href": _next_token(tokens)}
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children, attributes=attributes)
         elif token in (
@@ -329,10 +331,10 @@ def _walk(
             delimiter = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
             elif token == commands.BRACE:
                 delimiter = "{}"
             elif token == commands.BRACK:
@@ -341,7 +343,7 @@ def _walk(
                 delimiter = "()"
 
             if token in (commands.ABOVE, commands.ABOVEWITHDELIMS):
-                dimension_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                dimension_node = _arguments(tokens, 1, terminator, _macros)[0]
                 dimension = _unwrap_token(dimension_node)
                 attributes = {"linethickness": dimension}
             elif token in (commands.ATOP, commands.BRACE, commands.BRACK, commands.CHOOSE):
@@ -376,10 +378,10 @@ def _walk(
             break
         elif token == commands.SQRT:
             root_nodes = None
-            next_node = tuple(_walk(tokens, limit=1, macros=_macros))[0]
+            next_node = _arguments(tokens, 1, None, _macros)[0]
             if next_node.token == commands.OPENING_BRACKET:
                 root_nodes = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
-                next_node = tuple(_walk(tokens, limit=1, macros=_macros))[0]
+                next_node = _arguments(tokens, 1, None, _macros)[0]
                 if len(root_nodes) > 1:
                     root_nodes = (Node(token=commands.BRACES, children=root_nodes),)
 
@@ -389,7 +391,7 @@ def _walk(
                 node = Node(token=token, children=(next_node,))
         elif token == commands.ROOT:
             root_nodes = tuple(_walk(tokens, terminator=r"\of", macros=_macros))[:-1]
-            next_node = tuple(_walk(tokens, limit=1, macros=_macros))[0]
+            next_node = _arguments(tokens, 1, None, _macros)[0]
             if len(root_nodes) > 1:
                 root_nodes = (Node(token=commands.BRACES, children=root_nodes),)
             if root_nodes:
@@ -409,8 +411,8 @@ def _walk(
             else:
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
-            delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
-            dimension_node, style_node = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            delimiter = _next_token(tokens).lstrip("\\") + _next_token(tokens).lstrip("\\")
+            dimension_node, style_node = _arguments(tokens, 2, terminator, _macros)
             dimension = _unwrap_token(dimension_node)
             style = _get_style(style_node)
             attributes = {"linethickness": dimension}
@@ -420,7 +422,7 @@ def _walk(
             )
             break
         elif token == commands.SIDESET:
-            left, right, operator = tuple(_walk(tokens, terminator=terminator, limit=3, macros=_macros))
+            left, right, operator = _arguments(tokens, 3, terminator, _macros)
             left_token, left_children = _make_subsup(left)
             right_token, right_children = _make_subsup(right)
             attributes = {"movablelimits": "false"}
@@ -449,7 +451,7 @@ def _walk(
                 ),
             )
         elif token == commands.SKEW:
-            width_node, child = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            width_node, child = _arguments(tokens, 2, terminator, _macros)
             width = width_node.token
             if width == commands.BRACES:
                 if width_node.children is None or len(width_node.children) == 0:
@@ -458,7 +460,7 @@ def _walk(
             if not width.isdigit():
                 raise InvalidWidthError
             node = Node(token=token, children=(child,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
-        elif token.startswith(commands.BEGIN):
+        elif token.startswith(commands.BEGIN + "{"):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
         elif token == commands.NEWCOMMAND:
             _parse_newcommand(tokens, _macros)
@@ -474,7 +476,7 @@ def _walk(
             continue
         elif token in _macros:
             if depth >= MAX_MACRO_DEPTH:
-                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+                raise MaxMacroDepthExceededError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
                 continue
@@ -496,6 +498,22 @@ def _walk(
     if not has_available_tokens:
         raise NoAvailableTokensError
     return group
+
+
+def _next_token(tokens: Iterator[str]) -> str:
+    token = next(tokens, None)
+    if token is None:
+        raise NoAvailableTokensError
+    return token
+
+
+def _arguments(
+    tokens: Iterator[str], count: int, terminator: Optional[str], macros: dict[str, tuple[list[str], int]]
+) -> tuple[Node, ...]:
+    arguments = tuple(_walk(tokens, terminator=terminator, limit=count, macros=macros))
+    if len(arguments) < count:
+        raise NoAvailableTokensError
+    return arguments
 
 
 def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
@@ -522,6 +540,8 @@ def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
 def _unwrap_token(node: Node) -> str:
     dimension = node.token
     if node.token == commands.BRACES and node.children is not None:
+        if not node.children:
+            raise InvalidWidthError
         dimension = node.children[0].token
     return dimension
 
@@ -602,14 +622,14 @@ def _get_environment_node(
 
 
 def _consume_brace_arg(tokens: Iterator[str]) -> list[str]:
-    token = next(tokens)
+    token = _next_token(tokens)
     if token == "{":
         return _read_until_close_brace(tokens)
     return [token]
 
 
 def _parse_optional_int(tokens: Iterator[str]) -> tuple[int, str]:
-    peek = next(tokens)
+    peek = _next_token(tokens)
     if peek != "[":
         return 0, peek
     nargs_str = ""
@@ -617,7 +637,11 @@ def _parse_optional_int(tokens: Iterator[str]) -> tuple[int, str]:
         if t == "]":
             break
         nargs_str += t
-    return int(nargs_str), next(tokens)
+    try:
+        nargs = int(nargs_str)
+    except ValueError as error:
+        raise InvalidNumberOfArgumentsError from error
+    return nargs, _next_token(tokens)
 
 
 def _parse_newcommand(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
@@ -628,7 +652,7 @@ def _parse_newcommand(tokens: Iterator[str], macros: dict[str, tuple[list[str], 
         for t in tokens:
             if t == "]":
                 break
-        peek = next(tokens)
+        peek = _next_token(tokens)
     if peek == "{":
         body = _read_until_close_brace(tokens)
     else:
@@ -667,7 +691,7 @@ def _parse_newenvironment(tokens: Iterator[str], macros: dict[str, tuple[list[st
 
 
 def _parse_def(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> None:
-    name = next(tokens)
+    name = _next_token(tokens)
     nargs = 0
     for t in tokens:
         if t == "#":
