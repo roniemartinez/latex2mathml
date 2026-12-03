@@ -143,7 +143,8 @@ def _walk(
                 and previous.children is not None
                 and previous.children[1].token == commands.PRIME
             ):
-                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
+                # LaTeX's ' takes the ^ after it and the macro after that whole: x'^\A is x'^{ab}.
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
 
                 node = Node(
                     token=commands.SUPERSCRIPT,
@@ -154,8 +155,16 @@ def _walk(
                     modifier=previous.modifier,
                 )
             else:
+                # the ' of x_1'^\A takes the macro whole too
+                after_prime = (
+                    previous.token == commands.SUBSUP
+                    and previous.children is not None
+                    and previous.children[-1].token == commands.PRIME
+                )
                 try:
-                    children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))
+                    children = tuple(
+                        _walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=not after_prime)
+                    )
                 except NoAvailableTokensError:
                     raise MissingSuperScriptOrSubscriptError
                 if previous.token in (commands.OVERBRACE, commands.UNDERBRACE):
@@ -204,13 +213,26 @@ def _walk(
         elif token in commands.COMMANDS_WITH_ONE_PARAMETER or (
             token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
         ):
-            # pdflatex reads the argument of these two as ^ reads its script, and of the others as \frac does.
-            expand_argument = token in (commands.WIDEHAT, commands.WIDETILDE)
+            # pdflatex reads the argument of the math class primitives, \widehat and \widetilde as ^ reads its
+            # script, and of the others as \frac does.
+            expand_argument = token in (
+                commands.MATHBIN,
+                commands.MATHCLOSE,
+                commands.MATHINNER,
+                commands.MATHOP,
+                commands.MATHOPEN,
+                commands.MATHORD,
+                commands.MATHPUNCT,
+                commands.MATHREL,
+                commands.WIDEHAT,
+                commands.WIDETILDE,
+            )
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=expand_argument))
             node = Node(token=token, children=children)
         elif token == commands.NOT:
             try:
-                next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                # \not is a symbol in LaTeX, so a macro after it expands in place: \not\A with \A as \in b is \not\in b
+                next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, expand=True))[0]
                 if next_node.token.startswith("\\"):
                     negated_symbol = r"\n" + next_node.token[1:]
                     symbol = convert_symbol(negated_symbol)
@@ -404,7 +426,8 @@ def _walk(
             next_node = tuple(_walk(tokens, limit=1, macros=_macros, expand=True))[0]
             if next_node.token == commands.OPENING_BRACKET:
                 root_nodes = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
-                next_node = tuple(_walk(tokens, limit=1, macros=_macros, expand=True))[0]
+                # after the index LaTeX's \sqrt is \root, which takes the macro whole: \sqrt[3]\A is \sqrt[3]{ab}
+                next_node = tuple(_walk(tokens, limit=1, macros=_macros))[0]
                 if len(root_nodes) > 1:
                     root_nodes = (Node(token=commands.BRACES, children=root_nodes),)
 
@@ -501,12 +524,15 @@ def _walk(
             if depth >= MAX_MACRO_DEPTH:
                 raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
             expanded_tokens = _expand_macro(token, tokens, _macros)
-            if not expanded_tokens:
-                continue
             if limit and not expand:
+                # a macro that expands to nothing is still the argument, as {} is: \frac\A bc is \frac{}bc
                 expansion = _TokenStream(iter(expanded_tokens))
-                children = tuple(_walk(expansion, block=block, macros=_macros, depth=depth + 1))
+                children = (
+                    tuple(_walk(expansion, block=block, macros=_macros, depth=depth + 1)) if expanded_tokens else ()
+                )
                 node = children[0] if len(children) == 1 else Node(token=commands.BRACES, children=children)
+            elif not expanded_tokens:
+                continue
             else:
                 tokens.push(expanded_tokens)  # what an argument leaves of the expansion is read after it
                 remaining_limit = max(0, limit - len(group)) if limit else 0

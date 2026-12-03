@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    LimitsMustFollowMathOperatorError,
+    MissingEndError,
+)
 
 
 @pytest.mark.parametrize(
@@ -396,6 +401,7 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
         pytest.param(r"\def\A{ab}x^\A", id="issue-678-macro-superscript"),
+        pytest.param(r"\def\A{\in b}x\not\A", id="issue-678-not-macro"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -416,6 +422,7 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
         pytest.param(r"\def\A{\A} x^\A", RecursionError, id="issue-678-recursion-in-superscript"),
         pytest.param(r"\def\A{\A} \frac\A b", RecursionError, id="issue-678-recursion-in-frac"),
+        pytest.param(r"\def\A{ab}\mathop\A\limits^2", LimitsMustFollowMathOperatorError, id="issue-678-mathop-limits"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
@@ -489,7 +496,7 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
         pytest.param(r"\def\A{ab}x^\A", "x^ab", "inline", id="issue-678-superscript"),
         pytest.param(r"\newcommand{\B}{ab}x_\B", "x_ab", "inline", id="issue-678-subscript"),
         pytest.param(r"\def\A{ab}\sqrt\A", r"\sqrt ab", "inline", id="issue-678-sqrt"),
-        pytest.param(r"\def\A{ab}\sqrt[3]\A", r"\sqrt[3]ab", "inline", id="issue-678-root"),
+        pytest.param(r"\def\A{ab}\sqrt[3]\A", r"\sqrt[3]{ab}", "inline", id="issue-678-root"),
         pytest.param(r"\def\B{\beta_1}x^\B y", r"x^\beta_1 y", "inline", id="issue-678-superscript-then-subscript"),
         pytest.param(r"\def\A{ab}\mathbf\A", r"\mathbf{ab}", "inline", id="issue-678-mathbf"),
         pytest.param(r"\def\A{abc}\frac\A d", r"\frac{abc}d", "inline", id="issue-678-frac-three-letters"),
@@ -509,6 +516,25 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             id="issue-678-in-environment",
         ),
         pytest.param(r"\def\A{ab}{x^\A}", "{x^ab}", "inline", id="issue-678-in-braces"),
+        pytest.param(r"\def\A{ab}x'^\A", "x'^{ab}", "inline", id="issue-678-prime-superscript"),
+        pytest.param(r"\def\A{ab}x_1'^\A", "x_1'^{ab}", "inline", id="issue-678-subscript-prime-superscript"),
+        pytest.param(r"\def\A{ab}x'_\A", "x'_ab", "inline", id="issue-678-prime-subscript"),
+        pytest.param(r"\def\A{ab}{\prime}^\A", r"{\prime}^ab", "inline", id="issue-678-braced-prime-superscript"),
+        pytest.param(r"\def\A{ab}x\mathbin\A y", r"x\mathbin ab y", "inline", id="issue-678-mathbin"),
+        pytest.param(r"\def\A{ab}x\mathclose\A y", r"x\mathclose ab y", "inline", id="issue-678-mathclose"),
+        pytest.param(r"\def\A{ab}x\mathinner\A y", r"x\mathinner ab y", "inline", id="issue-678-mathinner"),
+        pytest.param(r"\def\A{ab}x\mathop\A y", r"x\mathop ab y", "inline", id="issue-678-mathop"),
+        pytest.param(r"\def\A{ab}x\mathopen\A y", r"x\mathopen ab y", "inline", id="issue-678-mathopen"),
+        pytest.param(r"\def\A{ab}x\mathord\A y", r"x\mathord ab y", "inline", id="issue-678-mathord"),
+        pytest.param(r"\def\A{ab}x\mathpunct\A y", r"x\mathpunct ab y", "inline", id="issue-678-mathpunct"),
+        pytest.param(r"\def\A{ab}x\mathrel\A y", r"x\mathrel ab y", "inline", id="issue-678-mathrel"),
+        pytest.param(r"\def\A{}\frac\A bc", r"\frac{}bc", "inline", id="issue-678-empty-frac"),
+        pytest.param(r"\def\A{}\frac b\A c", r"\frac b{}c", "inline", id="issue-678-empty-frac-denominator"),
+        pytest.param(r"\def\A{}\mathbf\A x", r"\mathbf{}x", "inline", id="issue-678-empty-mathbf"),
+        pytest.param(r"\def\A{}x^\A y", "x^y", "inline", id="issue-678-empty-superscript"),
+        pytest.param(r"\def\A{}x\A", "x", "inline", id="issue-678-empty-at-end"),
+        pytest.param(r"\def\A{\in b}x\not\A", r"x\not\in b", "inline", id="issue-678-not-in"),
+        pytest.param(r"\def\A{=b}x\not\A", r"x\not=b", "inline", id="issue-678-not-equals"),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
