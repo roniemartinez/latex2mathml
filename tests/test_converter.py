@@ -395,6 +395,10 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"x^\not= y", id="issue-682-not-superscript"),
+        pytest.param(r"\frac a\not= b", id="issue-682-not-denominator"),
+        pytest.param(r"\sqrt\not=x", id="issue-682-not-radicand"),
+        pytest.param(r"x^{\not}= y", id="issue-682-not-braced-superscript"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:

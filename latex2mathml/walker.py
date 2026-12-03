@@ -183,9 +183,13 @@ def _walk(
         ):
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children)
-        elif token == commands.NOT:
+        elif token == commands.NOT and not limit:
+            # Read as an argument, \not is one math character and negates nothing (the else branch below).
             try:
                 next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                if next_node.token == terminator:
+                    group.extend((Node(token=token), next_node))
+                    break
                 if next_node.token.startswith("\\"):
                     negated_symbol = r"\n" + next_node.token[1:]
                     symbol = convert_symbol(negated_symbol)
