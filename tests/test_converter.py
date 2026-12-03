@@ -415,10 +415,83 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"a \atopwithdelims\langle\rangle b", ["&#x027E8;", "&#x027E9;"], id="atopwithdelims"),
         pytest.param(r"a \abovewithdelims\langle\rangle 1pt b", ["&#x027E8;", "&#x027E9;"], id="abovewithdelims"),
         pytest.param(r"a \brace b", ["{", "}"], id="brace"),
+        pytest.param(r"\genfrac<>{0pt}{1}{a}{b}", ["&#x027E8;", "&#x027E9;"], id="genfrac-less-and-greater-than"),
+        pytest.param(r"\genfrac\arrowvert\Arrowvert{0pt}{1}{a}{b}", ["&#x023D0;", "&#x02016;"], id="genfrac-arrowvert"),
+        pytest.param(r"\genfrac\bracevert\bracevert{0pt}{1}{a}{b}", ["&#x023AA;", "&#x023AA;"], id="genfrac-bracevert"),
     ],
 )
 def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
     assert [mo.text for mo in convert_to_element(latex).iter("mo") if "minsize" in mo.attrib] == texts
+
+
+# pdflatex (amsmath) sets each pair in the same box.
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\genfrac<>{0pt}{1}{a}{b}", r"\genfrac\langle\rangle{0pt}{1}{a}{b}", id="genfrac-less-than"),
+        pytest.param(r"a \atopwithdelims<> b", r"a \atopwithdelims\langle\rangle b", id="atopwithdelims-less-than"),
+        pytest.param(
+            r"a \abovewithdelims<> 1pt b", r"a \abovewithdelims\langle\rangle 1pt b", id="abovewithdelims-less-than"
+        ),
+        pytest.param(
+            r"\newcommand{\la}{\langle}\genfrac\la\rangle{0pt}{1}{a}{b}",
+            r"\genfrac\langle\rangle{0pt}{1}{a}{b}",
+            id="genfrac-macro-left",
+        ),
+        pytest.param(
+            r"\def\ra{\rangle}\genfrac\langle\ra{0pt}{1}{a}{b}",
+            r"\genfrac\langle\rangle{0pt}{1}{a}{b}",
+            id="genfrac-macro-right",
+        ),
+        pytest.param(
+            r"\newcommand{\la}{\langle}a \atopwithdelims\la\rangle b",
+            r"a \atopwithdelims\langle\rangle b",
+            id="atopwithdelims-macro-left",
+        ),
+        pytest.param(
+            r"\newcommand{\ra}{\rangle}a \atopwithdelims\langle\ra b",
+            r"a \atopwithdelims\langle\rangle b",
+            id="atopwithdelims-macro-right",
+        ),
+        pytest.param(
+            r"\newcommand{\la}{\langle}a \abovewithdelims\la\rangle 1pt b",
+            r"a \abovewithdelims\langle\rangle 1pt b",
+            id="abovewithdelims-macro-left",
+        ),
+        pytest.param(
+            r"\newcommand{\ra}{\rangle}a \abovewithdelims\langle\ra 1pt b",
+            r"a \abovewithdelims\langle\rangle 1pt b",
+            id="abovewithdelims-macro-right",
+        ),
+        pytest.param(
+            r"\newcommand{\lb}{\langle}\newcommand{\la}{\lb}\genfrac\la\rangle{0pt}{1}{a}{b}",
+            r"\genfrac\langle\rangle{0pt}{1}{a}{b}",
+            id="macro-of-a-macro",
+        ),
+        pytest.param(
+            r"\newcommand{\la}{\langle}\newcommand{\g}{\genfrac\la\rangle{0pt}{1}{a}{b}}\g",
+            r"\genfrac\langle\rangle{0pt}{1}{a}{b}",
+            id="inside-a-macro",
+        ),
+        pytest.param(
+            r"\newcommand{\lr}{\langle\rangle}a \atopwithdelims\lr b",
+            r"a \atopwithdelims\langle\rangle b",
+            id="macro-of-both",
+        ),
+        pytest.param(
+            r"\newcommand{\e}{}a \atopwithdelims\e\langle\rangle b",
+            r"a \atopwithdelims\langle\rangle b",
+            id="empty-macro",
+        ),
+        pytest.param(
+            r"\newcommand{\id}[1]{#1}a \atopwithdelims\id<> b",
+            r"a \atopwithdelims\langle\rangle b",
+            id="macro-with-argument",
+        ),
+    ],
+)
+def test_fraction_delimiters_as_pdflatex(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(

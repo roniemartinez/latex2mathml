@@ -329,10 +329,10 @@ def _walk(
             delimiter = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = next(tokens) + next(tokens)
+                delimiter, tokens = _read_delimiters(tokens, _macros)
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = next(tokens) + next(tokens)
+                delimiter, tokens = _read_delimiters(tokens, _macros)
             elif token == commands.BRACE:
                 delimiter = "{}"
             elif token == commands.BRACK:
@@ -409,7 +409,7 @@ def _walk(
             else:
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
-            delimiter = next(tokens) + next(tokens)
+            delimiter, tokens = _read_delimiters(tokens, _macros)
             dimension_node, style_node = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
             dimension = _unwrap_token(dimension_node)
             style = _get_style(style_node)
@@ -715,3 +715,20 @@ def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[lis
     for _ in range(nargs):
         args.append(_consume_brace_arg(tokens))
     return _substitute_params(body, args)
+
+
+def _read_delimiters(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> tuple[str, Iterator[str]]:
+    # Reads a fraction's two delimiters as TeX does: a macro is expanded, and reading goes on into its expansion.
+    # Returns the two and the tokens to read on from.
+    delimiters = ""
+    for _ in range(2):
+        token = next(tokens)
+        depth = 0
+        while token in macros:
+            if depth >= MAX_MACRO_DEPTH:
+                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            tokens = chain(iter(_expand_macro(token, tokens, macros)), tokens)
+            token = next(tokens)
+            depth += 1
+        delimiters += token
+    return delimiters, tokens

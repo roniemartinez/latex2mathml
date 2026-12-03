@@ -599,7 +599,7 @@ class Converter:
 
     @staticmethod
     def _convert_and_append_command(command: str, parent: Element, attributes: Optional[dict[str, str]] = None) -> None:
-        code_point = convert_symbol(command)
+        code_point = commands.DELIMITERS.get(command) or convert_symbol(command)
         mo = SubElement(parent, "mo", attributes if attributes is not None else {})
         mo.text = "&#x{};".format(code_point) if code_point else command
 

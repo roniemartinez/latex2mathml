@@ -16,7 +16,7 @@ from latex2mathml.exceptions import (
     MissingSuperScriptOrSubscriptError,
     NumeratorNotFoundError,
 )
-from latex2mathml.walker import Node, walk
+from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
 
 
 @pytest.mark.parametrize(
@@ -1735,10 +1735,54 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-681-atopwithdelims-commands",
         ),
+        pytest.param(
+            r"\newcommand{\la}{\langle}a \atopwithdelims\la\| b",
+            [
+                Node(
+                    token=r"\frac",
+                    children=(Node(token="a"), Node(token="b")),
+                    delimiter=r"\langle\|",
+                    attributes={"linethickness": "0"},
+                )
+            ],
+            id="issue-681-atopwithdelims-macro",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
     assert walk(latex) == expected
+
+
+def _macro_chain(length: int) -> tuple[str, str]:
+    # Defines `length` macros, each expanding to the next and the last to \langle. Returns the definitions and the
+    # first macro.
+    names = [rf"\zz{a}{b}" for a in string.ascii_letters for b in string.ascii_letters][:length]
+    definitions = "".join(rf"\def{name}{{{target}}}" for name, target in zip(names, [*names[1:], r"\langle"]))
+    return definitions, names[0]
+
+
+_OVER_THE_LIMIT = _macro_chain(MAX_MACRO_DEPTH + 1)
+
+
+def test_fraction_delimiters_at_macro_depth_limit() -> None:
+    # Each delimiter is expanded to the depth limit, so the limit holds for each one, not for the two together.
+    definitions, first = _macro_chain(MAX_MACRO_DEPTH)
+    assert walk(rf"{definitions}a \atopwithdelims{first}{first} b") == walk(r"a \atopwithdelims\langle\langle b")
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\def\zzx{\zzx}a \atopwithdelims\zzx. b", id="recursive-macro"),
+        pytest.param(
+            rf"{_OVER_THE_LIMIT[0]}\genfrac.{_OVER_THE_LIMIT[1]}{{0pt}}{{1}}{{a}}{{b}}",
+            id="one-expansion-over-the-limit",
+        ),
+    ],
+)
+def test_fraction_delimiter_over_macro_depth_limit(latex: str) -> None:
+    with pytest.raises(RecursionError, match=rf"^Maximum macro expansion depth \({MAX_MACRO_DEPTH}\) exceeded$"):
+        walk(latex)
 
 
 @pytest.mark.parametrize(
