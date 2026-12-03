@@ -1723,6 +1723,42 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"\skew{2}{\tilde}{b}c",
+            [
+                Node(
+                    token=r"\skew",
+                    children=(Node(token=r"\tilde", children=(Node(token="b"),)),),
+                    attributes={"width": "0.111em"},
+                ),
+                Node(token="c"),
+            ],
+            id="issue-684-skew-three-arguments",
+        ),
+        pytest.param(
+            r"\skew1ab",
+            [
+                Node(
+                    token=r"\skew",
+                    children=(Node(token="{}", children=(Node(token="a"),)),),
+                    attributes={"width": "0.056em"},
+                ),
+                Node(token="b"),
+            ],
+            id="issue-684-skew-not-an-accent",
+        ),
+        pytest.param(
+            r"\skew1{\hat x}y",
+            [
+                Node(
+                    token=r"\skew",
+                    children=(Node(token="{}", children=(Node(token=r"\hat", children=(Node(token="x"),)),)),),
+                    attributes={"width": "0.056em"},
+                ),
+                Node(token="y"),
+            ],
+            id="issue-684-skew-accent-with-its-own-base",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:

@@ -178,9 +178,7 @@ def _walk(
             if token in (commands.OVERSET, commands.STACKREL, commands.UNDERSET):
                 children = children[::-1]
             node = Node(token=token, children=children)
-        elif token in commands.COMMANDS_WITH_ONE_PARAMETER or (
-            token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
-        ):
+        elif _takes_one_argument(token):
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children)
         elif token == commands.NOT:
@@ -449,7 +447,8 @@ def _walk(
                 ),
             )
         elif token == commands.SKEW:
-            width_node, child = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            # LaTeX's \skew{amount}{accent}{base}: the accent is read as written and applied to the base.
+            width_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
             width = width_node.token
             if width == commands.BRACES:
                 if width_node.children is None or len(width_node.children) == 0:
@@ -457,7 +456,22 @@ def _walk(
                 width = width_node.children[0].token
             if not width.isdigit():
                 raise InvalidWidthError
-            node = Node(token=token, children=(child,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
+            attributes = {"width": f"{0.0555 * int(width):.3f}em"}
+            accent = _consume_brace_arg(tokens)
+            base = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+            base_nodes = base.children if base.token == commands.BRACES and base.children is not None else (base,)
+            if len(accent) == 1 and _takes_one_argument(accent[0]):
+                node = Node(token=token, children=(Node(token=accent[0], children=base_nodes),), attributes=attributes)
+            else:
+                # Not an accent: it is set before the base, as \skew1{a}b sets it.
+                accent_nodes = tuple(_walk(iter(accent), macros=_macros)) if accent else ()
+                skew = Node(
+                    token=token, children=(Node(token=commands.BRACES, children=accent_nodes),), attributes=attributes
+                )
+                if not limit:
+                    group.extend((skew, *base_nodes))
+                    continue
+                node = Node(token=commands.BRACES, children=(skew, *base_nodes))  # one node when read as an argument
         elif token.startswith(commands.BEGIN):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
         elif token == commands.NEWCOMMAND:
@@ -496,6 +510,12 @@ def _walk(
     if not has_available_tokens:
         raise NoAvailableTokensError
     return group
+
+
+def _takes_one_argument(token: str) -> bool:
+    return token in commands.COMMANDS_WITH_ONE_PARAMETER or (
+        token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
+    )
 
 
 def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
