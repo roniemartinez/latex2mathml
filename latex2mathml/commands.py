@@ -411,6 +411,12 @@ LOCAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     TT: font_factory("monospace", {"fence": None}),
 }
 
+# \boldsymbol, \bm and \pmb embolden their argument instead of choosing an alphabet. pdflatex sets \mathrm{d} inside
+# \boldsymbol or \bm in bold upright (OT1/cmr/bx/n), and \pmb overprints the upright d: \mathrm letters there are bold.
+# They are known by identity, since \mathbf's font is equal to \pmb's.
+EMBOLDENING_FONT_IDS = frozenset(id(LOCAL_FONTS[command]) for command in (BOLDSYMBOL, BM, PMB))
+MATHRM_EMBOLDENED = font_factory(None, {"mi": "bold"})
+
 OLD_STYLE_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     r"\rm": font_factory(None, {"mi": "normal"}),
     r"\bf": font_factory(None, {"mi": "bold"}),
