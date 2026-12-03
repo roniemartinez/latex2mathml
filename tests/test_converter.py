@@ -395,6 +395,9 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}{b}+c", id="issue-677-rest"),
+        pytest.param(r"{\genfrac(){0pt}{1}{a}{b}}+c", id="issue-677-in-braces"),
+        pytest.param(r"\genfrac(){0pt}{0}{a}{b}\sum_i x", id="issue-677-style-stays"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:

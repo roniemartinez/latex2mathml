@@ -415,10 +415,7 @@ def _walk(
             style = _get_style(style_node)
             attributes = {"linethickness": dimension}
             children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
-            group.extend(
-                [Node(token=style), Node(token=token, children=children, delimiter=delimiter, attributes=attributes)]
-            )
-            break
+            node = Node(token=token, children=children, delimiter=delimiter, attributes=attributes, modifier=style)
         elif token == commands.SIDESET:
             left, right, operator = tuple(_walk(tokens, terminator=terminator, limit=3, macros=_macros))
             left_token, left_children = _make_subsup(left)
