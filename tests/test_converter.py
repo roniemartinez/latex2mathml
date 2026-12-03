@@ -395,6 +395,13 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\begin{matrix}\displaystyle\frac12 & b\end{matrix}", id="issue-676-displaystyle-in-cell"),
+        pytest.param(r"\begin{cases}\displaystyle\frac12 & x>0\end{cases}", id="issue-676-cases"),
+        pytest.param(r"\begin{matrix}\displaystyle{\frac12} & b\end{matrix}", id="issue-676-braced-group"),
+        pytest.param(r"\begin{matrix} a & \Large b \scriptstyle c \\ d \end{matrix}", id="issue-676-nested-sizes"),
+        pytest.param(
+            r"\begin{align} \textstyle a \nonumber &= b \\ c &= d \end{align}", id="issue-676-style-and-nonumber"
+        ),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
