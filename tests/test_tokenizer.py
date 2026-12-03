@@ -2,6 +2,7 @@ import string
 
 import pytest
 
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.tokenizer import tokenize
 
 
@@ -536,8 +537,8 @@ def test_tokenize(latex: str, expected: list) -> None:
         pytest.param(r"\href{http://a.com/a%20b}{x}", [r"\href", "http://a.com/a%20b", "{", "x", "}"], id="href"),
         pytest.param(r"\style{font-size:150%}{x}", [r"\style", "font-size:150%", "{", "x", "}"], id="style"),
         pytest.param(r"\class{a%b}{x}", [r"\class", "a%b", "{", "x", "}"], id="class"),
-        pytest.param(r"\color{red%x}y", [r"\color", "red%x", "y"], id="color"),
-        pytest.param(r"\textcolor{red%x}{y}", [r"\textcolor", "red%x", "{", "y", "}"], id="textcolor"),
+        pytest.param("\\color{red%c\n}x", [r"\color", "red", "x"], id="color"),
+        pytest.param("\\textcolor{red%c\n}{x}", [r"\textcolor", "red", "{", "x", "}"], id="textcolor"),
         pytest.param("\\emph{a%c\nb}", [r"\emph", "ab"], id="emph"),
     ],
 )
@@ -545,5 +546,28 @@ def test_tokenize_comment_in_text(latex: str, expected: list) -> None:
     assert list(tokenize(latex)) == expected
 
 
-def test_tokenize_comment_in_text_kept() -> None:
-    assert list(tokenize("\\text{%c\nab} x", skip_comments=False)) == [r"\text", "%c\nab", "x"]
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param("\\text{%c\nab} x", [r"\text", "%c\nab", "x"], id="comment"),
+        pytest.param(r"\text{50%}", [r"\text", "50%"], id="comment-to-the-end"),
+    ],
+)
+def test_tokenize_comment_in_text_kept(latex: str, expected: list) -> None:
+    assert list(tokenize(latex, skip_comments=False)) == expected
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\text{50%}", id="text"),
+        pytest.param(r"\text{a % b}", id="text-after-a-space"),
+        pytest.param(r"\mbox{a\\%}", id="after-a-line-break"),
+        pytest.param("\\text{a %c\nb %d}", id="second-comment"),
+        pytest.param(r"\color{red%}x", id="color"),
+        pytest.param(r"\textcolor{red%x}{y}", id="textcolor"),
+    ],
+)
+def test_tokenize_comment_to_the_end_of_text(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError):
+        list(tokenize(latex))

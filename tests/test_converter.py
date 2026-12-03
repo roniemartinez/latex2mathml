@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -410,6 +415,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param("\\hbox{%c\nab}", r"\hbox{ab}", id="hbox"),
         pytest.param("\\textrm{a%\nb}", r"\textrm{ab}", id="bare-percent"),
         pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
+        pytest.param("\\color{red%c\n}x", r"\color{red}x", id="color"),
+        pytest.param("\\textcolor{red%c\n}{x}", r"\textcolor{red}{x}", id="textcolor"),
     ],
 )
 def test_comment_in_text(latex: str, expected: str) -> None:
@@ -428,6 +435,8 @@ def test_comment_in_text(latex: str, expected: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\text{50%}", NoAvailableTokensError, id="issue-683-comment-to-the-end"),
+        pytest.param(r"\text{a % b}", NoAvailableTokensError, id="issue-683-comment-after-text-to-the-end"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
