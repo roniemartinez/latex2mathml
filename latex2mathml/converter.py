@@ -325,16 +325,24 @@ class Converter:
             if command == commands.MIDDLE:
                 element.text = "&#x{};".format(convert_symbol(node.text))
             elif command in TEXT_WITH_MATH_COMMANDS:
+                pieces = list(self._separate_by_mode(node.text))
+                box = parent
+                if len(pieces) > 1 and command not in (commands.HBOX, commands.MBOX):
+                    # Text and math in one mrow, so that a script or a fraction takes them as one argument;
+                    # \hbox and \mbox have their mstyle.
+                    parent.remove(element)
+                    box = SubElement(parent, "mrow")
+                    box.append(element)
                 mtext: Optional[Element] = element
-                for text, mode in self._separate_by_mode(node.text):
+                for text, mode in pieces:
                     if mode == Mode.TEXT:
                         if mtext is None:
-                            mtext = SubElement(parent, tag, attributes)
+                            mtext = SubElement(box, tag, attributes)
                         mtext.text = text.replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
-                        _row = SubElement(parent, "mrow")
+                        _row = SubElement(box, "mrow")
                         self._convert_group(iter(walk(text, macros=self.macros)), _row)
             else:
                 if command in (
