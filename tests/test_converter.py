@@ -395,6 +395,7 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\def\A{ab}x^\A", id="issue-678-macro-superscript"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -413,6 +414,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\def\A{\A} x^\A", RecursionError, id="issue-678-recursion-in-superscript"),
+        pytest.param(r"\def\A{\A} \frac\A b", RecursionError, id="issue-678-recursion-in-frac"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
@@ -483,10 +486,52 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\def\A{ab}x^\A", "x^ab", "inline", id="issue-678-superscript"),
+        pytest.param(r"\newcommand{\B}{ab}x_\B", "x_ab", "inline", id="issue-678-subscript"),
+        pytest.param(r"\def\A{ab}\sqrt\A", r"\sqrt ab", "inline", id="issue-678-sqrt"),
+        pytest.param(r"\def\A{ab}\sqrt[3]\A", r"\sqrt[3]ab", "inline", id="issue-678-root"),
+        pytest.param(r"\def\B{\beta_1}x^\B y", r"x^\beta_1 y", "inline", id="issue-678-superscript-then-subscript"),
+        pytest.param(r"\def\A{ab}\mathbf\A", r"\mathbf{ab}", "inline", id="issue-678-mathbf"),
+        pytest.param(r"\def\A{abc}\frac\A d", r"\frac{abc}d", "inline", id="issue-678-frac-three-letters"),
+        pytest.param(r"\def\A{ab}\frac\A c", r"\frac{ab}c", "inline", id="issue-678-frac"),
+        pytest.param(r"\def\A{ab}\hat\A", r"\hat{ab}", "inline", id="issue-678-hat"),
+        pytest.param(r"\def\A{ab}\widehat\A", r"\widehat ab", "inline", id="issue-678-widehat"),
+        pytest.param(r"\def\A{ab}\widetilde\A", r"\widetilde ab", "inline", id="issue-678-widetilde"),
+        pytest.param(r"\def\A{a}\frac\A c", r"\frac a c", "inline", id="issue-678-one-token"),
+        pytest.param(r"\def\A{ab}\def\B{\A}x^\B", "x^ab", "inline", id="issue-678-macro-in-macro"),
+        pytest.param(r"\def\A{ab}\def\B{\A}\frac\B c", r"\frac{ab}c", "inline", id="issue-678-frac-macro-in-macro"),
+        pytest.param(r"\def\A{ab}\def\B{x^\A}\B", "x^ab", "inline", id="issue-678-in-expansion"),
+        pytest.param(r"\def\A{ab}\frac\widehat c\A", r"\frac\widehat c{ab}", "inline", id="issue-678-after-widehat"),
+        pytest.param(
+            r"\newenvironment{e}{x^\A}{} \def\A{ab}\begin{e}c\end{e}",
+            "{x^abc}",
+            "inline",
+            id="issue-678-in-environment",
+        ),
+        pytest.param(r"\def\A{ab}{x^\A}", "{x^ab}", "inline", id="issue-678-in-braces"),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
     assert convert(latex, display=display) == convert(expected, display=display)
+
+
+def _macro_chain(count: int) -> str:
+    # \Ma expands to \Mb, and so on: count macros, the last one expanding to x.
+    names = [rf"\M{''.join(chr(ord('a') + int(d)) for d in f'{i:03d}')}" for i in range(count)]
+    return "".join(rf"\def{name}{{{following}}}" for name, following in zip(names, [*names[1:], "x"]))
+
+
+@pytest.mark.parametrize(
+    ("count", "raises"),
+    [pytest.param(100, False, id="max-depth"), pytest.param(101, True, id="above-max-depth")],
+)
+def test_macro_depth_in_frac_argument(count: int, raises: bool) -> None:
+    latex = _macro_chain(count) + r"\frac\Maaa b"
+    if raises:
+        with pytest.raises(RecursionError):
+            convert(latex)
+    else:
+        assert convert(latex) == convert(r"\frac x b")
 
 
 def test_align_vs_align_star() -> None:
