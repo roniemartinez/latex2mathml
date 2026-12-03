@@ -395,10 +395,25 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param("\\text{a % comment\nb}", id="issue-683-comment-in-text"),
+        pytest.param("\\text{%c\nab} x", id="issue-683-text-starts-with-comment"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param("\\mbox{a % c\n  b}", r"\mbox{a b}", id="mbox"),
+        pytest.param("\\hbox{%c\nab}", r"\hbox{ab}", id="hbox"),
+        pytest.param("\\textrm{a%\nb}", r"\textrm{ab}", id="bare-percent"),
+        pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
+    ],
+)
+def test_comment_in_text(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(

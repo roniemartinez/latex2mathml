@@ -28,6 +28,11 @@ PATTERN = re.compile(
     """,
     re.VERBOSE,
 )
+# A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it.
+# An escaped character such as \% or \\ is matched first and kept.
+TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\n]*(?:\n[ \t]*)?")
+# Commands of the text_cmd pattern whose argument is a value, such as a URL or CSS, where % is a character.
+VALUE_COMMANDS = (commands.CLASS, commands.COLOR, commands.HREF, commands.STYLE, commands.TEXTCOLOR)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -39,6 +44,8 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     """
     for match in PATTERN.finditer(latex_string):
         tokens = tuple(filter(lambda x: x is not None, match.groups()))
+        if skip_comments and match.group("text_content") is not None and match.group("text_cmd") not in VALUE_COMMANDS:
+            tokens = (tokens[0], TEXT_COMMENT_PATTERN.sub(lambda m: m.group(1) or "", match.group("text_content")))
         if tokens[0].startswith(commands.VERB):
             yield commands.VERB
             yield tokens[2]  # verb_content

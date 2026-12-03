@@ -524,3 +524,26 @@ from latex2mathml.tokenizer import tokenize
 )
 def test_tokenize(latex: str, expected: list) -> None:
     assert list(tokenize(latex)) == expected
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param("\\text{a %c\n   b}", [r"\text", "a b"], id="comment"),
+        pytest.param(r"\text{50\% a}", [r"\text", r"50\% a"], id="escaped-percent"),
+        pytest.param("\\text{a\\\\%c\nb}", [r"\text", r"a\\b"], id="line-break-then-comment"),
+        pytest.param("\\text{%c\n}", [r"\text", ""], id="only-a-comment"),
+        pytest.param(r"\href{http://a.com/a%20b}{x}", [r"\href", "http://a.com/a%20b", "{", "x", "}"], id="href"),
+        pytest.param(r"\style{font-size:150%}{x}", [r"\style", "font-size:150%", "{", "x", "}"], id="style"),
+        pytest.param(r"\class{a%b}{x}", [r"\class", "a%b", "{", "x", "}"], id="class"),
+        pytest.param(r"\color{red%x}y", [r"\color", "red%x", "y"], id="color"),
+        pytest.param(r"\textcolor{red%x}{y}", [r"\textcolor", "red%x", "{", "y", "}"], id="textcolor"),
+        pytest.param("\\emph{a%c\nb}", [r"\emph", "ab"], id="emph"),
+    ],
+)
+def test_tokenize_comment_in_text(latex: str, expected: list) -> None:
+    assert list(tokenize(latex)) == expected
+
+
+def test_tokenize_comment_in_text_kept() -> None:
+    assert list(tokenize("\\text{%c\nab} x", skip_comments=False)) == [r"\text", "%c\nab", "x"]
