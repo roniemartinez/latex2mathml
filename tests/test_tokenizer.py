@@ -2,6 +2,7 @@ import string
 
 import pytest
 
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.tokenizer import tokenize
 
 
@@ -528,9 +529,22 @@ from latex2mathml.tokenizer import tokenize
         pytest.param(r"\text{a \} b}", [r"\text", r"a \} b"], id="issue-660-escaped-closing-brace"),
         pytest.param(r"\text{a \{ b}", [r"\text", r"a \{ b"], id="issue-660-escaped-opening-brace"),
         pytest.param(r"\text{a\\}b", [r"\text", r"a\\", "b"], id="issue-660-escaped-backslash"),
-        pytest.param(r"\text{a {b}", [r"\text", "a {b}"], id="issue-660-unclosed-argument"),
-        pytest.param(r"\text{a", [r"\text", "a"], id="issue-660-unclosed-flat-argument"),
-        pytest.param(r"\text{", [r"\text", ""], id="issue-660-argument-at-end"),
+        pytest.param("\\text{a % }\n b}", [r"\text", "a % }\n b"], id="issue-660-closing-brace-in-a-comment"),
+        pytest.param("\\text{a % {\n b}", [r"\text", "a % {\n b"], id="issue-660-opening-brace-in-a-comment"),
+        pytest.param(r"\text{50\% {a}}", [r"\text", r"50\% {a}"], id="issue-660-escaped-percent"),
+        pytest.param(
+            r"\href{http://a.com/a%20b}{x}",
+            [r"\href", "http://a.com/a%20b", "{", "x", "}"],
+            id="issue-660-percent-in-href",
+        ),
+        pytest.param(
+            r"\style{font-size:150%}{x}", [r"\style", "font-size:150%", "{", "x", "}"], id="issue-660-percent-in-style"
+        ),
+        pytest.param(r"\class{a%b}{x}", [r"\class", "a%b", "{", "x", "}"], id="issue-660-percent-in-class"),
+        pytest.param(r"\color{red%}x", [r"\color", "red%", "x"], id="issue-660-percent-in-color"),
+        pytest.param(
+            r"\textcolor{red%}{x}", [r"\textcolor", "red%", "{", "x", "}"], id="issue-660-percent-in-textcolor"
+        ),
         pytest.param("", [], id="empty"),
         pytest.param(r"\text{5 cm}", [r"\text", "5 cm"], id="issue-660-dimension-in-text"),
         pytest.param(r"\href{a{b}c}{x}", [r"\href", "a{b}c", "{", "x", "}"], id="issue-660-href"),
@@ -538,3 +552,22 @@ from latex2mathml.tokenizer import tokenize
 )
 def test_tokenize(latex: str, expected: list) -> None:
     assert list(tokenize(latex)) == expected
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\text{a {b}", id="inner-group-closed"),
+        pytest.param(r"\text{a {", id="inner-group-open"),
+        pytest.param(r"\text{a", id="flat"),
+        pytest.param(r"\text{", id="argument-at-end"),
+        pytest.param(r"\text{a \}", id="escaped-closing-brace"),
+        pytest.param(r"\text {a", id="space-before-argument"),
+        pytest.param(r"\href{a{b}c", id="href"),
+        pytest.param(r"x \text{a}\mbox{b", id="second-command"),
+    ],
+)
+def test_unclosed_text_argument(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError) as error:
+        list(tokenize(latex))
+    assert type(error.value) is NoAvailableTokensError

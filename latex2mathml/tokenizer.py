@@ -2,6 +2,7 @@ import re
 from typing import Iterator
 
 from latex2mathml import commands
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
 
 UNITS = ("in", "mm", "cm", "pt", "em", "ex", "pc", "bp", "dd", "cc", "sp", "mu")
@@ -29,6 +30,10 @@ PATTERN = re.compile(
     re.VERBOSE,
 )
 BRACE_PATTERN = re.compile(r"\\.|[{}]")
+# TeX drops a comment before it reads an argument, so a brace in a comment does not count.
+COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\n]*|[{}]")
+# Commands of the text_cmd pattern whose argument is a value, such as a URL or CSS, where % is a character.
+VALUE_COMMANDS = (commands.CLASS, commands.COLOR, commands.HREF, commands.STYLE, commands.TEXTCOLOR)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -42,7 +47,7 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     while (match := PATTERN.search(latex_string, position)) is not None:
         position = match.end()
         if match.group("text_cmd") is not None:
-            closing = _closing_brace(latex_string, position)
+            closing = _closing_brace(latex_string, position, match.group("text_cmd") not in VALUE_COMMANDS)
             yield match.group("text_cmd")
             yield latex_string[position:closing]
             position = closing + 1
@@ -70,17 +75,18 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
             yield captured
 
 
-def _closing_brace(latex_string: str, start: int) -> int:
+def _closing_brace(latex_string: str, start: int, comments: bool) -> int:
     r"""
     Finds the brace that closes the group opened just before start, counting the braces inside it, as LaTeX does.
-    An escaped brace (\{ or \}) does not count. Returns the length of the string if the group is never closed.
+    An escaped brace (\{ or \}) does not count, nor, when comments is true, a brace in a comment. Raises
+    NoAvailableTokensError if the group is never closed, as LaTeX stops at an argument the formula ends before.
     """
     depth = 1
-    for match in BRACE_PATTERN.finditer(latex_string, start):
+    for match in (COMMENTED_BRACE_PATTERN if comments else BRACE_PATTERN).finditer(latex_string, start):
         if match.group() == "{":
             depth += 1
         elif match.group() == "}":
             depth -= 1
             if depth == 0:
                 return match.start()
-    return len(latex_string)
+    raise NoAvailableTokensError

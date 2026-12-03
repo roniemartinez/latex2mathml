@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -444,6 +449,49 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
 )
 def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:
     assert convert(command + grouped) == convert(command + plain)
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        pytest.param("{a {", id="open-group"),
+        pytest.param(r"{a \}", id="escaped-closing-brace"),
+        pytest.param("{a", id="flat"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\clap",
+        r"\class",
+        r"\color",
+        r"\emph",
+        r"\fbox",
+        r"\hbox",
+        r"\href",
+        r"\llap",
+        r"\mbox",
+        r"\rlap",
+        r"\style",
+        r"\tag",
+        r"\tag*",
+        r"\text",
+        r"\textbf",
+        r"\textcolor",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+        r"\underbar",
+    ],
+)
+def test_unclosed_text_argument_raises(command: str, argument: str) -> None:
+    with pytest.raises(NoAvailableTokensError) as error:
+        convert(command + argument)
+    assert type(error.value) is NoAvailableTokensError
 
 
 @pytest.mark.parametrize(
