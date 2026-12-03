@@ -1,3 +1,5 @@
+import string
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
@@ -395,10 +397,28 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\mathrm{d}x", id="issue-686-mathrm-letter"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize("letter", list(string.ascii_letters))
+def test_mathrm_braced_letter(letter: str) -> None:
+    assert convert(rf"\mathrm{{{letter}}}") == convert(rf"\mathrm {letter}")
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\mathrm{e}^{x}", r"\mathrm e^{x}", id="superscript"),
+        pytest.param(r"\frac{\mathrm{d}y}{\mathrm{d}x}", r"\frac{\mathrm d y}{\mathrm d x}", id="derivative"),
+        pytest.param(r"\mathbf{\mathrm{d}x}", r"\mathbf{\mathrm d x}", id="inside-mathbf"),
+    ],
+)
+def test_mathrm_braced_letter_in_formula(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,13 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
             full_math = "".join(tokens)
             symbol = convert_symbol(full_math)
             if symbol:
-                yield f"&#x{symbol};"
+                letter = match.group("math_arg")
+                if letter is not None and chr(int(symbol, 16)) == letter:
+                    # \mathrm{d} names the plain letter, which has no upright code point of its own: read \mathrm d.
+                    yield tokens[0]
+                    yield letter
+                else:
+                    yield f"&#x{symbol};"
                 continue
         for captured in tokens:
             if skip_comments and captured.startswith("%"):
