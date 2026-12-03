@@ -399,6 +399,8 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\skew1a.", id="issue-684-not-an-accent"),
         pytest.param(r"\skew1{}a", id="issue-684-empty-accent"),
         pytest.param(r"\skew1a{}", id="issue-684-empty-base"),
+        pytest.param(r"\skew1\sqrt a", id="issue-684-sqrt"),
+        pytest.param(r"\skew1\xrightarrow a", id="issue-684-xrightarrow"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -415,10 +417,27 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\skew1{ab}{c}x", r"\skew1{ab}c x", id="two-letters"),
         pytest.param(r"\skew3\mathbf a", r"\skew3{\mathbf}a", id="font-command"),
         pytest.param(r"x^\skew1ab c", r"x^{\skew1ab} c", id="not-an-accent-as-argument"),
+        pytest.param(r"\skew8ab", r"\mkern0.222em a\mkern-0.222em b", id="not-an-accent-shifted-right"),
+        pytest.param(r"\newcommand{\h}{\hat}\skew1\h a", r"\skew1\hat a", id="macro"),
+        pytest.param(r"\def\h{\hat}\skew1\h a", r"\skew1\hat a", id="macro-def"),
+        pytest.param(r"\newcommand{\h}{\hat}\skew{1}{\h}{a}", r"\skew1\hat a", id="macro-braced"),
+        pytest.param(r"\newcommand{\h}[1]{\hat{#1}}\skew1\h a", r"\skew1\hat a", id="macro-with-a-parameter"),
+        pytest.param(r"\newcommand{\h}{\hat b}\skew1\h a", r"\skew1{\hat b}a", id="macro-of-two-tokens"),
+        pytest.param(r"\newcommand{\h}{\hat}\skew1{\h b}a", r"\skew1{\hat b}a", id="macro-inside-the-accent"),
+        pytest.param(r"\def\h{\hat}\skew{12}\h a", r"\skew{12}\hat a", id="macro-two-digit-amount"),
+        pytest.param(r"\def\h{\hat}\skew1\h a\h b", r"\skew1\hat a\hat b", id="macro-used-again-after"),
+        pytest.param(r"\def\h{\hat}\frac{\skew1\h a}{b}", r"\frac{\skew1\hat a}{b}", id="macro-in-a-group"),
+        pytest.param(r"\def\h{b}x^\skew1\h a c", r"x^\skew1ba c", id="macro-as-an-argument"),
+        pytest.param(r"\def\h{c}\frac a\skew1\h b d", r"\frac a\skew1cb d", id="macro-as-the-second-argument"),
     ],
 )
 def test_skew_arguments(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
+
+
+def test_skew_macro_accent_in_display() -> None:
+    latex = r"\def\h{\hat}\skew1\h a\sum_{i}^{n}"
+    assert convert(latex, display="block") == convert(r"\skew1\hat a\sum_{i}^{n}", display="block")
 
 
 @pytest.mark.parametrize(

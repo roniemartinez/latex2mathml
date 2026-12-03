@@ -447,7 +447,7 @@ def _walk(
                 ),
             )
         elif token == commands.SKEW:
-            # LaTeX's \skew{amount}{accent}{base}: the accent is read as written and applied to the base.
+            # LaTeX's \skew{amount}{accent}{base}: an accent is applied to the base, anything else is set before it.
             width_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
             width = width_node.token
             if width == commands.BRACES:
@@ -457,21 +457,56 @@ def _walk(
             if not width.isdigit():
                 raise InvalidWidthError
             attributes = {"width": f"{0.0555 * int(width):.3f}em"}
-            accent = _consume_brace_arg(tokens)
+            try:
+                accent = _consume_brace_arg(tokens)
+                macro = len(accent) == 1 and accent[0] in _macros
+                expanded = _expand_macro(accent[0], tokens, _macros) if macro else []
+            except StopIteration:
+                raise NoAvailableTokensError from None
+            if macro:
+                # A macro given as the accent is expanded and \skew read again. TeX sets the expansion before the
+                # base, so one without parameters is the whole accent, and one with parameters takes the base first.
+                if depth >= MAX_MACRO_DEPTH:
+                    raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+                if not _macros[accent[0]][1]:
+                    expanded = [commands.OPENING_BRACE, *expanded, commands.CLOSING_BRACE]
+                chained = chain([token, width, *expanded], tokens)
+                remaining_limit = max(0, limit - len(group)) if limit else 0
+                group.extend(
+                    _walk(
+                        chained,
+                        terminator=terminator,
+                        block=block,
+                        macros=_macros,
+                        depth=depth + 1,
+                        limit=remaining_limit,
+                    )
+                )
+                break
             base = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
             base_nodes = base.children if base.token == commands.BRACES and base.children is not None else (base,)
-            if len(accent) == 1 and _takes_one_argument(accent[0]):
+            if len(accent) == 1 and (
+                _takes_one_argument(accent[0])
+                or accent[0] in (commands.SMASH, commands.SQRT, *commands.EXTENSIBLE_ARROWS)
+            ):
                 node = Node(token=token, children=(Node(token=accent[0], children=base_nodes),), attributes=attributes)
             else:
-                # Not an accent: it is set before the base, as \skew1{a}b sets it.
-                accent_nodes = tuple(_walk(iter(accent), macros=_macros)) if accent else ()
-                skew = Node(
-                    token=token, children=(Node(token=commands.BRACES, children=accent_nodes),), attributes=attributes
+                # Not an accent: TeX moves it right by half the amount and sets the base where it would be.
+                try:
+                    accent_nodes = tuple(_walk(iter(accent), macros=_macros)) if accent else ()
+                except StopIteration:  # a command in the accent whose own argument is not in it
+                    raise NoAvailableTokensError from None
+                half = f"{0.0555 * int(width) / 2:.3f}em"
+                nodes = (
+                    Node(token=commands.MKERN, attributes={"width": half}),
+                    *accent_nodes,
+                    Node(token=commands.MKERN, attributes={"width": f"-{half}"}),
+                    *base_nodes,
                 )
                 if not limit:
-                    group.extend((skew, *base_nodes))
+                    group.extend(nodes)
                     continue
-                node = Node(token=commands.BRACES, children=(skew, *base_nodes))  # one node when read as an argument
+                node = Node(token=commands.BRACES, children=nodes)  # one node when read as an argument
         elif token.startswith(commands.BEGIN):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
         elif token == commands.NEWCOMMAND:
