@@ -332,6 +332,10 @@ class Converter:
                     element.text = f"({node.text})"
                 elif command == commands.TAGSTAR:
                     element.text = node.text
+                elif command in commands.BIG or command in commands.BIG_OPEN_CLOSE:
+                    if node.text != ".":
+                        symbol = convert_symbol(node.text) if node.text.startswith(commands.BACKSLASH) else None
+                        element.text = node.text if symbol is None else "&#x{};".format(symbol)
                 else:
                     element.text = node.text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
