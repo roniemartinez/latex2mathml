@@ -32,8 +32,9 @@ PATTERN = re.compile(
 BRACE_PATTERN = re.compile(r"\\.|[{}]")
 # TeX drops a comment before it reads an argument, so a brace in a comment does not count.
 COMMENTED_BRACE_PATTERN = re.compile(r"\\.|%[^\n]*|[{}]")
-# Commands of the text_cmd pattern whose argument is a value, such as a URL or CSS, where % is a character.
-VALUE_COMMANDS = (commands.CLASS, commands.COLOR, commands.HREF, commands.STYLE, commands.TEXTCOLOR)
+# Commands of the text_cmd pattern whose argument is a URL or CSS, where % is a character: hyperref reads
+# \href's URL so, and MathJax reads \class and \style raw. In \color and \textcolor, % is a comment.
+VALUE_COMMANDS = (commands.CLASS, commands.HREF, commands.STYLE)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:

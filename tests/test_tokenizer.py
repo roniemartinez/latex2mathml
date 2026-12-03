@@ -541,9 +541,9 @@ from latex2mathml.tokenizer import tokenize
             r"\style{font-size:150%}{x}", [r"\style", "font-size:150%", "{", "x", "}"], id="issue-660-percent-in-style"
         ),
         pytest.param(r"\class{a%b}{x}", [r"\class", "a%b", "{", "x", "}"], id="issue-660-percent-in-class"),
-        pytest.param(r"\color{red%}x", [r"\color", "red%", "x"], id="issue-660-percent-in-color"),
+        pytest.param("\\color{red%}\n}x", [r"\color", "red%}\n", "x"], id="issue-660-comment-in-color"),
         pytest.param(
-            r"\textcolor{red%}{x}", [r"\textcolor", "red%", "{", "x", "}"], id="issue-660-percent-in-textcolor"
+            "\\textcolor{red%}\n}{x}", [r"\textcolor", "red%}\n", "{", "x", "}"], id="issue-660-comment-in-textcolor"
         ),
         pytest.param("", [], id="empty"),
         pytest.param(r"\text{5 cm}", [r"\text", "5 cm"], id="issue-660-dimension-in-text"),
@@ -565,6 +565,8 @@ def test_tokenize(latex: str, expected: list) -> None:
         pytest.param(r"\text {a", id="space-before-argument"),
         pytest.param(r"\href{a{b}c", id="href"),
         pytest.param(r"x \text{a}\mbox{b", id="second-command"),
+        pytest.param(r"\color{red%}x", id="comment-in-color-hides-the-brace"),
+        pytest.param(r"\textcolor{red%}{x}", id="comment-in-textcolor-hides-the-brace"),
     ],
 )
 def test_unclosed_text_argument(latex: str) -> None:
