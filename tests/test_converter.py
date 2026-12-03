@@ -398,6 +398,13 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
         pytest.param(r"\mathrm{d}x", id="issue-686-mathrm-letter"),
+        pytest.param(r"\boldsymbol{\mathrm{d}}", id="issue-686-boldsymbol-mathrm"),
+        pytest.param(r"\boldsymbol{\mathrm{dx}}", id="issue-686-boldsymbol-mathrm-letters"),
+        pytest.param(r"\bm{\mathrm{d}}", id="issue-686-bm-mathrm"),
+        pytest.param(r"\pmb{\mathrm{d}}x", id="issue-686-pmb-mathrm"),
+        pytest.param(r"\mathbf{\mathrm{d}x}", id="issue-686-mathbf-mathrm"),
+        pytest.param(r"\boldsymbol{\mathbb{RC}}", id="issue-686-boldsymbol-mathbb"),
+        pytest.param(r"\boldsymbol{\mathrm{\text{a}}}", id="issue-686-boldsymbol-mathrm-text"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
