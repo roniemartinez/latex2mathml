@@ -183,7 +183,8 @@ class Converter:
         if any(r != "none" for r in row_lines):
             parent.set("rowlines", " ".join(row_lines))
 
-        if row is not None and cell is not None and len(cell) == 0:
+        if row is not None and cell is not None and len(row) == 1 and len(cell) == 0:
+            # only the empty row a final \\ starts; a row ending in an empty cell keeps it, as LaTeX does
             parent.remove(row)
             row = None
 
