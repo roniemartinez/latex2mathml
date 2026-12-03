@@ -215,6 +215,8 @@ class Converter:
                     code = arg.token
                 else:
                     code = ""
+                if code.isdecimal():
+                    code = f"{int(code):X}"  # a decimal code point, as MathJax reads it; x263A is hexadecimal
                 element = SubElement(parent, "mi")
                 element.text = f"&#x{code.lstrip('x')};"
             elif token == commands.RULE:
