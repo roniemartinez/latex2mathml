@@ -1470,7 +1470,7 @@ from latex2mathml.walker import Node, walk
                                         Node(token="c"),
                                     ),
                                     attributes={"linethickness": "0"},
-                                    delimiter="{}",
+                                    delimiter=r"\{\}",
                                 ),
                             ),
                         ),
@@ -1722,6 +1722,18 @@ from latex2mathml.walker import Node, walk
                 )
             ],
             id="issue-392-superscript",
+        ),
+        pytest.param(
+            r"a \atopwithdelims\langle\| b",
+            [
+                Node(
+                    token=r"\frac",
+                    children=(Node(token="a"), Node(token="b")),
+                    delimiter=r"\langle\|",
+                    attributes={"linethickness": "0"},
+                )
+            ],
+            id="issue-681-atopwithdelims-commands",
         ),
     ],
 )

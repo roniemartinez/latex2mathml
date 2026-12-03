@@ -395,10 +395,30 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\genfrac\langle\rangle{0pt}{1}{a}{b}", id="issue-681-genfrac-angle-brackets"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "texts"),
+    [
+        pytest.param(r"\genfrac\lfloor\rfloor{0pt}{1}{a}{b}", ["&#x0230A;", "&#x0230B;"], id="genfrac-floor"),
+        pytest.param(r"\genfrac\vert\vert{0pt}{1}{a}{b}", ["&#x0007C;", "&#x0007C;"], id="genfrac-vert"),
+        pytest.param(r"\genfrac\|\|{0pt}{1}{a}{b}", ["&#x02016;", "&#x02016;"], id="genfrac-double-bar"),
+        pytest.param(r"\genfrac\{\}{0pt}{1}{a}{b}", ["&#x0007B;", "&#x0007D;"], id="genfrac-escaped-braces"),
+        pytest.param(r"\genfrac.\rangle{0pt}{1}{a}{b}", ["&#x027E9;"], id="genfrac-empty-left"),
+        pytest.param(r"\genfrac\langle.{0pt}{1}{a}{b}", ["&#x027E8;"], id="genfrac-empty-right"),
+        pytest.param(r"\genfrac[|{0pt}{1}{a}{b}", ["[", "&#x0007C;"], id="genfrac-characters"),
+        pytest.param(r"a \atopwithdelims\langle\rangle b", ["&#x027E8;", "&#x027E9;"], id="atopwithdelims"),
+        pytest.param(r"a \abovewithdelims\langle\rangle 1pt b", ["&#x027E8;", "&#x027E9;"], id="abovewithdelims"),
+        pytest.param(r"a \brace b", ["{", "}"], id="brace"),
+    ],
+)
+def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
+    assert [mo.text for mo in convert_to_element(latex).iter("mo") if "minsize" in mo.attrib] == texts
 
 
 @pytest.mark.parametrize(

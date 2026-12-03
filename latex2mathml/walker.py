@@ -329,10 +329,10 @@ def _walk(
             delimiter = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiter = next(tokens) + next(tokens)
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiter = next(tokens) + next(tokens)
             elif token == commands.BRACE:
                 delimiter = "{}"
             elif token == commands.BRACK:
@@ -409,7 +409,7 @@ def _walk(
             else:
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
-            delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+            delimiter = next(tokens) + next(tokens)
             dimension_node, style_node = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
             dimension = _unwrap_token(dimension_node)
             style = _get_style(style_node)
