@@ -403,7 +403,7 @@ LOCAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     MATHSF: font_factory(None, {"mi": "sans-serif"}),
     MATHSFIT: font_factory(None, {"mi": "sans-serif-italic"}),
     MATHTT: font_factory("monospace", {"fence": None}),
-    MATHNORMAL: font_factory(None, {"mi": "normal"}),
+    MATHNORMAL: font_factory(None, {}),
     MIT: font_factory("italic", {"fence": None, "mi": None}),
     OLDSTYLE: font_factory("normal", {"fence": None}),
     PMB: font_factory("bold", {"fence": None}),

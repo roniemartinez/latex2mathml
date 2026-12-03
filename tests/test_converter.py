@@ -395,10 +395,25 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\mathnormal{d}", id="issue-687-mathnormal"),
+        pytest.param(r"\mathrm{\mathnormal{d}x}", id="issue-687-mathnormal-in-mathrm"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\mathnormal{dx}", "{dx}", id="letters"),
+        pytest.param(r"\mathnormal{\alpha}", r"{\alpha}", id="greek"),
+        pytest.param(r"\mathnormal d", "d", id="unbraced"),
+        pytest.param(r"\mathnormal{2(}", "{2(}", id="number-and-fence"),
+    ],
+)
+def test_mathnormal(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
