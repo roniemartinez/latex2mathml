@@ -3,7 +3,13 @@ from typing import Optional
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
+from latex2mathml.walker import MAX_MACRO_DEPTH
 
 
 @pytest.mark.parametrize(
@@ -450,6 +456,18 @@ def test_big_delimiter(latex: str, text: Optional[str]) -> None:
         pytest.param(r"\big{.} x", r"\big. x", id="braced-period"),
         pytest.param(r"\big{} x", r"\big. x", id="empty-group"),
         pytest.param(r"\newcommand{\X}{x} \big{(\X} y", r"\big{(x} y", id="macro-after-braced-delimiter"),
+        pytest.param(r"\def\X{(}\big\X x", r"\big( x", id="macro"),
+        pytest.param(
+            r"\newcommand{\la}{\langle}\bigl\la x \bigr\rangle", r"\bigl\langle x \bigr\rangle", id="macro-newcommand"
+        ),
+        pytest.param(r"\def\X{(}\big{\X} x", r"\big( x", id="macro-in-group"),
+        pytest.param(r"\def\Y{(}\def\X{\Y}\big\X x", r"\big( x", id="macro-of-a-macro"),
+        pytest.param(r"\def\X{(y}\big\X x", r"\big{(y} x", id="macro-of-delimiter-and-more"),
+        pytest.param(r"\def\X{(}\big{\X y} x", r"\big{(y} x", id="macro-in-group-and-more"),
+        pytest.param(r"\def\E{}\big\E x", r"\big. x", id="empty-macro"),
+        pytest.param(r"\newcommand{\id}[1]{#1}\big{\id(} x", r"\big( x", id="macro-with-a-parameter"),
+        pytest.param(r"\def\X{<}\Bigl\X x \Bigr>", r"\Bigl\langle x \Bigr\rangle", id="macro-of-less-than"),
+        pytest.param(r"\def\X{\arrowvert}\big\X x", r"\big\arrowvert x", id="macro-of-arrowvert"),
     ],
 )
 def test_big_delimiter_as_pdflatex(latex: str, expected: str) -> None:
@@ -459,6 +477,36 @@ def test_big_delimiter_as_pdflatex(latex: str, expected: str) -> None:
 def test_big_braced_delimiter_counts_macro_depth() -> None:
     with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(\d+\) exceeded$"):
         convert(r"\def\x{\big{(\x}}\x")
+
+
+def _big_macro_chain(length: int) -> str:
+    # \big\ma x, where \ma expands to \mb, \mb to \mc, and so on for length macros, the last to "(".
+    # TeX names are letters, so the digits of each index become letters.
+    names = [r"\m" + "".join(chr(ord("a") + int(digit)) for digit in str(i)) for i in range(length)]
+    definitions = "".join(rf"\def{name}{{{following}}}" for name, following in zip(names, [*names[1:], "("]))
+    return definitions + r"\big" + names[0] + " x"
+
+
+def test_big_macro_delimiter_at_depth_limit() -> None:
+    assert convert(_big_macro_chain(MAX_MACRO_DEPTH)) == convert(r"\big( x")
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH + 1), id="one-past-the-limit"),
+        pytest.param(r"\def\x{\x}\big\x", id="recursive"),
+    ],
+)
+def test_big_macro_delimiter_over_depth_limit(latex: str) -> None:
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(\d+\) exceeded$"):
+        convert(latex)
+
+
+def test_big_macro_delimiter_arguments_past_the_delimiter() -> None:
+    # pdflatex reports "Missing delimiter (. inserted)": the macro's argument is not in \big's.
+    with pytest.raises(NoAvailableTokensError):
+        convert(r"\newcommand{\id}[1]{#1}\big\id( x")
 
 
 @pytest.mark.parametrize(

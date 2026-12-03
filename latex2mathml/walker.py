@@ -71,11 +71,21 @@ def _walk(
             node = Node(token=token, children=children, delimiter=delimiter)
         elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
             delimiter = next(tokens)
-            rest: list[str] = []
-            if delimiter == commands.OPENING_BRACE:
-                # pdflatex takes a group's first token as the delimiter, "." for an empty group, and sets the rest of
-                # the group after it in the same box.
-                delimiter, *rest = _read_until_close_brace(tokens) or ["."]
+            # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, the first
+            # token is the delimiter, "." if there is none, and the rest is set after it in the same box.
+            argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
+            expansions = 0
+            while argument and argument[0] in _macros:
+                if expansions >= MAX_MACRO_DEPTH:
+                    raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+                following = iter(argument[1:])
+                try:
+                    expanded = _expand_macro(argument[0], following, _macros)
+                except StopIteration:  # a macro whose arguments are not in \big's
+                    raise NoAvailableTokensError from None
+                argument = [*expanded, *following]
+                expansions += 1
+            delimiter, *rest = argument or ["."]
             node = Node(token=token, text=delimiter)
             if rest:
                 node = Node(token=commands.BRACES, children=(node, *_walk(iter(rest), macros=_macros, depth=depth)))
