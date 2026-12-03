@@ -400,6 +400,8 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\bigl\{ x \bigr\}", id="issue-674-braces"),
         pytest.param(r"\Bigl\langle x \Bigr\rangle", id="issue-674-angle-brackets"),
         pytest.param(r"\big. x", id="issue-674-empty-delimiter"),
+        pytest.param(r"\big{(x} y", id="issue-674-braced-delimiter-and-more"),
+        pytest.param(r"x^\big{(y} z", id="issue-674-braced-delimiter-as-argument"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -419,12 +421,44 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\big(", "(", id="character"),
         pytest.param(r"\big[", "[", id="character-without-symbol"),
         pytest.param(r"\Bigr.", None, id="period"),
+        pytest.param(r"\big\arrowvert", "&#x023D0;", id="arrowvert"),
+        pytest.param(r"\bigl\Arrowvert", "&#x02016;", id="double-arrowvert"),
+        pytest.param(r"\Bigg\bracevert", "&#x023AA;", id="bracevert"),
+        pytest.param(r"\bigr>", "&#x027E9;", id="greater-than"),
+        pytest.param(r"\big{\lfloor}", "&#x0230A;", id="braced-command"),
+        pytest.param(r"\big{}", None, id="empty-group"),
+        pytest.param(r"\big/", "/", id="slash"),
+        pytest.param(r"\bigl\lvert", "&#x0007C;", id="lvert"),
     ],
 )
 def test_big_delimiter(latex: str, text: Optional[str]) -> None:
     mo = convert_to_element(latex).find("mrow/mo")
     assert mo is not None
     assert mo.text == text
+
+
+# pdflatex (amsmath) sets each pair in the same box; \big{} is its "Missing delimiter (. inserted)".
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\bigl< x \bigr>", r"\bigl\langle x \bigr\rangle", id="less-and-greater-than"),
+        pytest.param(r"\Bigl< x \Bigr>", r"\Bigl\langle x \Bigr\rangle", id="less-and-greater-than-big"),
+        pytest.param(r"x \Bigr>", r"x \Bigr\rangle", id="greater-than-alone"),
+        pytest.param(r"\big{(} x", r"\big( x", id="braced-character"),
+        pytest.param(r"\Bigl{\{} x \Bigr{\}}", r"\Bigl\{ x \Bigr\}", id="braced-escaped-braces"),
+        pytest.param(r"\big{<} x", r"\big< x", id="braced-less-than"),
+        pytest.param(r"\big{.} x", r"\big. x", id="braced-period"),
+        pytest.param(r"\big{} x", r"\big. x", id="empty-group"),
+        pytest.param(r"\newcommand{\X}{x} \big{(\X} y", r"\big{(x} y", id="macro-after-braced-delimiter"),
+    ],
+)
+def test_big_delimiter_as_pdflatex(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+def test_big_braced_delimiter_counts_macro_depth() -> None:
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(\d+\) exceeded$"):
+        convert(r"\def\x{\big{(\x}}\x")
 
 
 @pytest.mark.parametrize(
