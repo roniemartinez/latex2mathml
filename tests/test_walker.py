@@ -14,6 +14,7 @@ from latex2mathml.exceptions import (
     LimitsMustFollowMathOperatorError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
     NumeratorNotFoundError,
 )
 from latex2mathml.walker import Node, walk
@@ -1783,4 +1784,40 @@ def test_walk(latex: str, expected: list) -> None:
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
     with pytest.raises(exception):
+        walk(latex)
+
+
+# \genfrac takes six arguments; pdflatex stops when the input or the group ends before the last.
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\genfrac", id="no-arguments"),
+        pytest.param(r"\genfrac(", id="one-delimiter"),
+        pytest.param(r"\genfrac{", id="unclosed-brace"),
+        pytest.param(r"\genfrac{}", id="one-empty-delimiter"),
+        pytest.param(r"\genfrac{(", id="unclosed-delimiter"),
+        pytest.param(r"\genfrac{(}", id="one-braced-delimiter"),
+        pytest.param(r"\genfrac()", id="delimiters-only"),
+        pytest.param(r"\genfrac(){0pt}", id="no-style"),
+        pytest.param(r"\genfrac{(}{)}{0pt}", id="braced-delimiters-no-style"),
+        pytest.param(r"\genfrac{}{}{0pt}", id="empty-delimiters-no-style"),
+        pytest.param(r"\genfrac{}){0pt}", id="empty-left-delimiter-no-style"),
+        pytest.param(r"\genfrac(){0pt}{1}", id="no-numerator"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}", id="no-denominator"),
+        pytest.param(r"{\genfrac{(}{)}{0pt}}", id="no-style-in-group"),
+        pytest.param(r"{\genfrac(", id="unclosed-group"),
+        pytest.param(r"{\genfrac(}", id="group-ends-after-one-delimiter"),
+        pytest.param(r"{\genfrac(}{0pt}{1}{a}{b}", id="closing-brace-as-delimiter"),
+        pytest.param(r"\genfrac(}{0pt}{1}{a}{b}", id="stray-closing-brace-as-delimiter"),
+        pytest.param(r"{\genfrac(){0pt}}", id="group-ends-before-style"),
+        pytest.param(r"{\genfrac(){0pt}{1}{a}}", id="group-ends-before-denominator"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}}", id="closing-brace-as-denominator"),
+        pytest.param(r"\left(\genfrac(\right)", id="right-as-delimiter"),
+        pytest.param(r"\left(\genfrac(\right{0pt}{1}{a}{b}\right)", id="right-as-delimiter-before-arguments"),
+        pytest.param(r"\left(\genfrac(){0pt}{1}{a}\right)", id="right-as-denominator"),
+        pytest.param(r"\sqrt[\genfrac(){0pt}{1}{a}]{b}", id="bracket-as-denominator"),
+    ],
+)
+def test_genfrac_missing_argument(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError):
         walk(latex)

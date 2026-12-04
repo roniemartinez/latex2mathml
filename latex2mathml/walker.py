@@ -410,11 +410,11 @@ def _walk(
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
             # An empty argument means no delimiter, the default rule thickness or the current style.
-            delimiter = _genfrac_delimiter(tokens) + _genfrac_delimiter(tokens)
-            dimension_node, style_node = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            delimiter = _genfrac_delimiter(tokens, terminator) + _genfrac_delimiter(tokens, terminator)
+            dimension_node, style_node, *_ = _genfrac_arguments(tokens, terminator, _macros)
             attributes = None if _is_empty_group(dimension_node) else {"linethickness": _unwrap_token(dimension_node)}
             style = None if _is_empty_group(style_node) else _get_style(style_node)
-            children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            children = _genfrac_arguments(tokens, terminator, _macros)
             if style is not None:
                 group.append(Node(token=style))
             group.append(Node(token=token, children=children, delimiter=delimiter, attributes=attributes))
@@ -526,11 +526,24 @@ def _unwrap_token(node: Node) -> str:
     return dimension
 
 
-def _genfrac_delimiter(tokens: Iterator[str]) -> str:
-    delimiter = next(tokens)
+def _genfrac_delimiter(tokens: Iterator[str], terminator: Optional[str]) -> str:
+    # pdflatex stops when the input ends, or the enclosing group closes, before one of \genfrac's six arguments.
+    delimiter = next(tokens, None)
+    if delimiter is None or delimiter in (terminator, commands.CLOSING_BRACE):
+        raise NoAvailableTokensError
     if delimiter == commands.OPENING_BRACE:
         delimiter = "".join(_read_until_close_brace(tokens)) or "."
     return delimiter.lstrip("\\")
+
+
+def _genfrac_arguments(
+    tokens: Iterator[str], terminator: Optional[str], macros: dict[str, tuple[list[str], int]]
+) -> tuple[Node, ...]:
+    # Reads two of \genfrac's arguments, and stops where _genfrac_delimiter does.
+    arguments = tuple(_walk(tokens, terminator=terminator, limit=2, macros=macros))
+    if len(arguments) < 2 or any(argument.token in (terminator, commands.CLOSING_BRACE) for argument in arguments):
+        raise NoAvailableTokensError
+    return arguments
 
 
 def _is_empty_group(node: Node) -> bool:
