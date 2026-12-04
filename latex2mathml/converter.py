@@ -59,7 +59,19 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
+# A comment is one piece, so a $ or a brace in it, which TeX never reads, neither starts nor ends math.
+MATH_MODE_PATTERN = re.compile(r"\\.|%[^\r\n]*|[${}]|[^\\${}%]+", re.DOTALL)
+# A line end and the next line's leading blanks, which TeX skips.
+LINE_END = r"(?:\r\n?|\n)[ \t]*"
+# What TeX skips after a command name, before its star and before its argument: spaces and tabs, at most one line end
+# of their own, since an empty line is \par, and then comments, each with its line end.
+SKIPPED = rf"[ \t]*(?:{LINE_END})?(?:%[^\r\n]*{LINE_END})*"
+# TeX drops a comment with its line end and the next line's leading blanks.
+TEXT_PATTERN = re.compile(
+    rf"(?P<command>\\[a-zA-Z]+(?:{SKIPPED}\*)?{SKIPPED})|\\.?|(?P<comment>%[^\r\n]*(?:{LINE_END})?)"
+    r"|(?P<brace>[{}])|[^\\{}%]+",
+    re.DOTALL,
+)
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -78,6 +90,30 @@ MOVABLE_LIMIT_TEXTS = {
     commands.VARLIMSUP: "lim&#x02006;sup",
     commands.VARPROJLIM: "proj&#x02006;lim",
 }
+
+
+# Commands besides \hbox whose argument LaTeX typesets as text.
+TEXT_COMMANDS = frozenset(
+    (
+        commands.CLAP,
+        commands.EMPH,
+        commands.FBOX,
+        commands.LLAP,
+        commands.MBOX,
+        commands.RLAP,
+        commands.TAG,
+        commands.TAGSTAR,
+        commands.TEXT,
+        commands.TEXTBF,
+        commands.TEXTIT,
+        commands.TEXTMD,
+        commands.TEXTNORMAL,
+        commands.TEXTRM,
+        commands.TEXTSF,
+        commands.TEXTTT,
+        commands.TEXTUP,
+    )
+)
 
 
 class Mode(enum.Enum):
@@ -308,11 +344,12 @@ class Converter:
                 element.text = "&#x{};".format(convert_symbol(node.text))
             elif command == commands.HBOX:
                 mtext: Optional[Element] = element
+                groups: list[bool] = []
                 for text, mode in self._separate_by_mode(node.text):
                     if mode == Mode.TEXT:
                         if mtext is None:
                             mtext = SubElement(parent, tag, attributes)
-                        mtext.text = text.replace(" ", "&#x000A0;")
+                        mtext.text = self._text(text, groups).replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
@@ -328,12 +365,13 @@ class Converter:
                     commands.FCOLORBOX,
                 ):
                     element = SubElement(element, "mtext")
+                text = self._text(node.text, []) if command in TEXT_COMMANDS else node.text
                 if command == commands.TAG:
-                    element.text = f"({node.text})"
+                    element.text = f"({text})"
                 elif command == commands.TAGSTAR:
-                    element.text = node.text
+                    element.text = text
                 else:
-                    element.text = node.text.replace(" ", "&#x000A0;")
+                    element.text = text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
         elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
             if node.delimiter != ".":
@@ -372,6 +410,10 @@ class Converter:
                     ),
                 )
                 self._convert_group(iter([new_node]), _parent, font)
+            elif command == commands.UNDERBAR:
+                # The tokenizer reads a braced argument of \underbar as text, which LaTeX sets in a box.
+                children = (child._replace(token=self._text(child.token, [])) for child in node.children)
+                self._convert_group(children, _parent, font)
             elif command in commands.EXTENSIBLE_ARROWS:
                 for child in node.children:
                     padded = SubElement(
@@ -586,15 +628,52 @@ class Converter:
         return _alignment, " ".join(column_lines)
 
     @staticmethod
+    def _text(text: str, groups: list[bool]) -> str:
+        r"""
+        Drops the braces that only group, as LaTeX prints neither. The braces of a group that follows a command name
+        (with its star, if it has one), or another such group, with nothing between are kept, since they delimit the
+        command's arguments: the text shows \textbf{a} as it is written, not as \textbfa. What TeX skips there is not
+        between: the blanks after the name or its star, and a comment. Escaped braces (\{ and \}) are kept, and so is a
+        comment, as written, without its braces counting.
+
+        groups holds, for each group open before text starts, whether its braces are kept. A text command's argument
+        starts with none open; the pieces of text around the formulas in \hbox's argument share one list.
+        """
+        pieces = []
+        argument_may_follow = False
+        for match in TEXT_PATTERN.finditer(text):
+            if match.group("brace") == "{":
+                keep = argument_may_follow
+                groups.append(keep)
+            elif match.group("brace") == "}":
+                # A closing brace that closes no group is not a grouping brace, so it is kept.
+                keep = groups.pop() if groups else True
+            else:
+                keep = True
+            if keep:
+                pieces.append(match.group())
+            if match.group("comment") is None:
+                argument_may_follow = keep and (match.group("command") is not None or match.group("brace") == "}")
+        return "".join(pieces)
+
+    @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:
+        # A $ inside braces in the math does not end it: it belongs to a text command there, as in $\text{$x$}$.
+        # MathJax counts the braces in the math the same way (ParseUtil.internalMath). A comment is passed through
+        # whole: TeX drops it, so its $ and braces count for nothing.
         string = ""
         is_math_mode = False
+        depth = 0
         for match in MATH_MODE_PATTERN.findall(text):
-            if match == "$":
+            if match == "$" and depth == 0:
                 yield string, Mode.MATH if is_math_mode else Mode.TEXT
                 string = ""
                 is_math_mode = not is_math_mode
             else:
+                if is_math_mode and match == "{":
+                    depth += 1
+                elif match == "}" and depth:
+                    depth -= 1
                 string += match
         if string:
             yield string, Mode.MATH if is_math_mode else Mode.TEXT
