@@ -310,7 +310,10 @@ def _walk(
             commands.TEXTUP,
             commands.VERB,
         ):
-            node = Node(token=token, text=next(tokens))
+            # amsmath sets the math in \text and the \text.. commands in the style around them, so a block formula's
+            # display style is noted on the node for the converter.
+            modifier = commands.DISPLAYSTYLE if block and token.startswith(commands.TEXT) else None
+            node = Node(token=token, text=next(tokens), modifier=modifier)
         elif token == commands.HREF:
             attributes = {"href": next(tokens)}
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))

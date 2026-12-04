@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -394,6 +399,14 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\text{a $x$ b}^2", id="issue-661-text-with-a-superscript"),
         pytest.param(r"\textbf{a $x$}_1", id="issue-661-textbf-with-a-subscript"),
         pytest.param(r"\mbox{a $x$}^2", id="issue-661-mbox-with-a-superscript"),
+        pytest.param(r"\text{a $\sum_i x$}", id="issue-661-text-sum-in-block"),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{SS}}\text{$\c$}", id="issue-661-text-mathchoice-in-block"),
+        pytest.param(r"\mbox{a $\sum_i x$}", id="issue-661-mbox-sum-in-block"),
+        pytest.param(r"\frac{\text{$\sum_i x$}}{2}", id="issue-661-text-sum-in-a-fraction-in-block"),
+        pytest.param(r"\text{a $$ b}", id="issue-661-empty-formula"),
+        pytest.param(r"\textbf{$ $}", id="issue-661-blank-formula"),
+        pytest.param(r"\mbox{a $$ b}", id="issue-661-mbox-empty-formula"),
+        pytest.param(r"\hbox{a $$ b}", id="issue-661-hbox-empty-formula"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -407,6 +420,7 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\prod_{0}^{\pi}", id="issue-498-prod"),
         pytest.param(r"\sum_{\substack{1\le i\le n\\ i\ne j}}", id="issue-75-2-rows"),
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
+        pytest.param(r"\text{a $\sum_i x$}", id="issue-661-text-sum-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
     ],
@@ -451,6 +465,96 @@ def test_math_in_text(command: str) -> None:
 )
 def test_backslash_pair_before_math_in_text(command: str) -> None:
     assert convert(command + r"{a\\$x$ b}") == convert("{" + command + r"{a\\}{x}" + command + "{ b}}")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_math_in_text_takes_the_style_around_it(command: str) -> None:
+    # amsmath sets the math in \text in the style around it: in a block formula \sum puts its limits below.
+    assert convert(command + r"{a $\sum_i x$}", display="block") == convert(
+        command + r"{a $\sum\limits_i x$}", display="block"
+    )
+    assert convert(command + r"{a $\sum_i x$}") == convert(command + r"{a $\sum\nolimits_i x$}")
+
+
+@pytest.mark.parametrize("command", [r"\hbox", r"\mbox"])
+def test_math_in_a_box_is_in_text_style(command: str) -> None:
+    assert convert(command + r"{a $\sum_i x$}", display="block") == convert(
+        command + r"{a $\sum\nolimits_i x$}", display="block"
+    )
+
+
+@pytest.mark.parametrize(
+    "empty",
+    [
+        pytest.param("$$", id="empty"),
+        pytest.param("$ $", id="blank"),
+        pytest.param("$%c\n$", id="comment"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\hbox",
+        r"\mbox",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_empty_formula_in_text(command: str, empty: str) -> None:
+    # pdflatex sets an empty formula in text without error.
+    assert convert(command + "{a " + empty + " b}") == convert(command + "{a $$ b}")
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        pytest.param("{a $x}", id="unclosed"),
+        pytest.param("{$}", id="dollar-alone"),
+        pytest.param("{$x$ $}", id="second-formula"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\hbox",
+        r"\mbox",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_unterminated_formula_in_text_raises(command: str, argument: str) -> None:
+    # pdflatex stops at a formula the argument ends inside ("Missing $ inserted"), and MathJax raises "Math mode is
+    # not properly terminated".
+    with pytest.raises(NoAvailableTokensError) as error:
+        convert(command + argument)
+    assert type(error.value) is NoAvailableTokensError
 
 
 @pytest.mark.parametrize(
