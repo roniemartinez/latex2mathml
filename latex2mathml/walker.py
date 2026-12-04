@@ -500,8 +500,8 @@ def _walk(
                 # A math alphabet takes a macro whole, as if it were braced: \mathit\f{dx} is \mathit{\f}{dx}. With \f
                 # as \mathrm, that \mathrm takes the \egroup that ends \mathit's argument, as in \mathit\mathrm{dx}, and
                 # a macro with a parameter takes the \egroup as its argument.
-                braced = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
-                group.extend(_walk(braced, limit=1, macros=_macros, font_argument=font_argument))
+                argument_tokens = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
+                group.extend(_walk(argument_tokens, limit=1, macros=_macros, font_argument=font_argument))
                 break
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
