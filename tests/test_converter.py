@@ -487,6 +487,21 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\def\nn{\not\in}x^\nn", r"x^\not\in", "inline", id="issue-682-not-macro-as-superscript"),
+        pytest.param(r"\def\nn{\not\in}x_\nn", r"x_\not\in", "inline", id="issue-682-not-macro-as-subscript"),
+        pytest.param(r"\def\nn{\not\in}\sqrt\nn", r"\sqrt\not\in", "inline", id="issue-682-not-macro-as-radicand"),
+        pytest.param(
+            r"\newcommand{\n}[1]{\not#1}x^\n=", r"x^\not=", "inline", id="issue-682-not-macro-with-a-parameter"
+        ),
+        pytest.param(r"\def\nn{\not\in}{x^\nn}", r"{x^\not\in}", "inline", id="issue-682-not-macro-in-a-group"),
+        pytest.param(r"\def\ab{ab}x^\ab", r"x^ab", "inline", id="macro-as-superscript"),
+        pytest.param(r"\def\abc{abc}x^\abc_2", r"x^abc_2", "inline", id="macro-as-superscript-of-three-letters"),
+        pytest.param(
+            r"\newenvironment{e}{}{}\def\ab{ab}\begin{e}x^\ab\end{e}",
+            r"{x^ab}",
+            "inline",
+            id="macro-as-superscript-in-an-environment",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:

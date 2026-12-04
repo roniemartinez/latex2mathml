@@ -1,4 +1,3 @@
-from itertools import chain
 from typing import Any, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -23,6 +22,25 @@ MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
 
 
+class _TokenStream:
+    """Tokens with room in front: a macro's expansion is pushed back and read before the tokens after the macro."""
+
+    def __init__(self, tokens: Iterator[str]) -> None:
+        self._tokens = tokens
+        self._pushed: list[str] = []
+
+    def __iter__(self) -> "_TokenStream":
+        return self
+
+    def __next__(self) -> str:
+        if self._pushed:
+            return self._pushed.pop()
+        return next(self._tokens)
+
+    def push(self, tokens: list[str]) -> None:
+        self._pushed.extend(reversed(tokens))
+
+
 class Node(NamedTuple):
     token: str
     children: Optional[tuple[Any, ...]] = None
@@ -34,13 +52,13 @@ class Node(NamedTuple):
 
 
 def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
-    tokens = tokenize(data)
+    tokens = _TokenStream(tokenize(data))
     block = display == "block"
     return _walk(tokens, block=block, macros={} if macros is None else macros)
 
 
 def _walk(
-    tokens: Iterator[str],
+    tokens: _TokenStream,
     terminator: Optional[str] = None,
     limit: int = 0,
     block: bool = False,
@@ -482,11 +500,11 @@ def _walk(
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
                 continue
-            chained = chain(iter(expanded_tokens), tokens)
+            tokens.push(expanded_tokens)  # what an argument leaves of the expansion is read after it
             remaining_limit = max(0, limit - len(group)) if limit else 0
             group.extend(
                 _walk(
-                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
+                    tokens, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
                 )
             )
             break
@@ -545,7 +563,7 @@ def _get_style(node: Node) -> str:
 
 def _get_environment_node(
     token: str,
-    tokens: Iterator[str],
+    tokens: _TokenStream,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     block: bool = False,
 ) -> Node:
@@ -572,7 +590,7 @@ def _get_environment_node(
         begin_expanded = _substitute_params(begin_body, args)
         end_expanded = _substitute_params(end_body, args)
         expanded = [*begin_expanded, *raw_tokens, *end_expanded]
-        result = _walk(iter(expanded), macros=_macros, block=block)
+        result = _walk(_TokenStream(iter(expanded)), macros=_macros, block=block)
         if len(result) == 1:
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))
