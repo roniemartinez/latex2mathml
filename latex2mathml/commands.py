@@ -524,10 +524,13 @@ BIG_OPEN_CLOSE = {
 }
 
 # Delimiters the symbol table gives another character or none: as delimiters, TeX draws < and > as angle brackets,
-# and \arrowvert, \Arrowvert and \bracevert from glyphs of their own. The code points are MathJax's.
+# and \arrowvert, \Arrowvert and \bracevert from glyphs of their own. MathJax's \lt and \gt are < and >, and its
+# delimiter table draws them as angle brackets too. The code points are MathJax's.
 DELIMITERS: dict[str, str] = {
     "<": "027E8",
     ">": "027E9",
+    r"\lt": "027E8",
+    r"\gt": "027E9",
     r"\arrowvert": "023D0",
     r"\Arrowvert": "02016",
     r"\bracevert": "023AA",

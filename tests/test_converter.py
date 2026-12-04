@@ -7,6 +7,7 @@ from latex2mathml.exceptions import (
     DoubleSubscriptsError,
     DoubleSuperscriptsError,
     MissingEndError,
+    MissingSuperScriptOrSubscriptError,
     NoAvailableTokensError,
 )
 from latex2mathml.walker import MAX_MACRO_DEPTH
@@ -435,6 +436,10 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\big{}", None, id="empty-group"),
         pytest.param(r"\big/", "/", id="slash"),
         pytest.param(r"\bigl\lvert", "&#x0007C;", id="lvert"),
+        # MathJax's \lt and \gt, which its delimiter table maps to the angle brackets
+        pytest.param(r"\big\lt", "&#x027E8;", id="lt"),
+        pytest.param(r"\Biggr\gt", "&#x027E9;", id="gt"),
+        pytest.param(r"\bigl{\lt}", "&#x027E8;", id="braced-lt"),
     ],
 )
 def test_big_delimiter(latex: str, text: Optional[str]) -> None:
@@ -468,6 +473,15 @@ def test_big_delimiter(latex: str, text: Optional[str]) -> None:
         pytest.param(r"\newcommand{\id}[1]{#1}\big{\id(} x", r"\big( x", id="macro-with-a-parameter"),
         pytest.param(r"\def\X{<}\Bigl\X x \Bigr>", r"\Bigl\langle x \Bigr\rangle", id="macro-of-less-than"),
         pytest.param(r"\def\X{\arrowvert}\big\X x", r"\big\arrowvert x", id="macro-of-arrowvert"),
+        # The tokenizer reads .5 as one number; pdflatex reads the delimiter . and then 5.
+        pytest.param(r"\big.5", r"\big. 5", id="period-then-digit"),
+        pytest.param(r"\Bigg.25", r"\Bigg. 25", id="period-then-digits"),
+        pytest.param(r"\bigl.5 x \bigr)", r"\bigl. 5 x \bigr)", id="period-then-digit-and-more"),
+        pytest.param(r"\big.5^2", r"\big. 5^2", id="period-then-digit-with-superscript"),
+        pytest.param(r"{\big.5}", r"{\big. 5}", id="period-then-digit-in-group"),
+        pytest.param(r"\big{.5}", r"\big{. 5}", id="braced-period-then-digit"),
+        pytest.param(r"\def\d{.5}\big\d", r"\big{. 5}", id="macro-of-period-then-digit"),
+        pytest.param(r"\def\b{\big}\b.5", r"\big. 5", id="macro-of-big"),
     ],
 )
 def test_big_delimiter_as_pdflatex(latex: str, expected: str) -> None:
@@ -507,6 +521,34 @@ def test_big_macro_delimiter_arguments_past_the_delimiter() -> None:
     # pdflatex reports "Missing delimiter (. inserted)": the macro's argument is not in \big's.
     with pytest.raises(NoAvailableTokensError):
         convert(r"\newcommand{\id}[1]{#1}\big\id( x")
+
+
+# pdflatex stops when the input or the group ends where \big's delimiter should be.
+@pytest.mark.parametrize(
+    ("latex", "exception"),
+    [
+        pytest.param(r"\big", NoAvailableTokensError, id="end-of-input"),
+        pytest.param(r"x^\big", MissingSuperScriptOrSubscriptError, id="end-of-input-in-superscript"),
+        pytest.param(r"{\big}", NoAvailableTokensError, id="closing-brace"),
+        pytest.param(r"\big}", NoAvailableTokensError, id="stray-closing-brace"),
+        pytest.param(r"{\big", NoAvailableTokensError, id="end-of-input-in-group"),
+        pytest.param(r"\left(\big\right)", NoAvailableTokensError, id="right"),
+        pytest.param(r"\sqrt[\big]{x}", NoAvailableTokensError, id="closing-bracket"),
+    ],
+)
+def test_big_missing_delimiter(latex: str, exception: type[Exception]) -> None:
+    with pytest.raises(exception):
+        convert(latex)
+
+
+def test_big_period_then_digit_as_superscript() -> None:
+    # pdflatex sets x^\big.5 as x^{\big.}5. The walker cannot hand the 5 back to the superscript's caller, so it
+    # stays in the superscript, in the delimiter's box; the msup keeps its two children and the 5 is not lost.
+    math = convert_to_element(r"x^\big.5")
+    msup = math.find("mrow/msup")
+    assert msup is not None
+    assert len(msup) == 2
+    assert [mn.text for mn in math.iter("mn")] == ["5"]
 
 
 @pytest.mark.parametrize(

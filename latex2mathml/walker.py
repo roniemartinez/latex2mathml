@@ -70,10 +70,13 @@ def _walk(
                 raise ExtraLeftOrMissingRightError
             node = Node(token=token, children=children, delimiter=delimiter)
         elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
-            delimiter = next(tokens)
+            delimiter = next(tokens, None)
+            if delimiter is None or delimiter in (terminator, commands.CLOSING_BRACE):
+                raise NoAvailableTokensError  # the input or the group ends where the delimiter should be
             # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, the first
             # token is the delimiter, "." if there is none, and the rest is set after it in the same box.
-            argument = _read_until_close_brace(tokens) if delimiter == commands.OPENING_BRACE else [delimiter]
+            braced = delimiter == commands.OPENING_BRACE
+            argument = _read_until_close_brace(tokens) if braced else [delimiter]
             expansions = 0
             while argument and argument[0] in _macros:
                 if expansions >= MAX_MACRO_DEPTH:
@@ -86,8 +89,14 @@ def _walk(
                 argument = [*expanded, *following]
                 expansions += 1
             delimiter, *rest = argument or ["."]
+            if delimiter.startswith(".") and delimiter[1:].isdigit():  # the tokenizer reads .5 as one number
+                delimiter, rest = ".", [delimiter[1:], *rest]
             node = Node(token=token, text=delimiter)
-            if rest:
+            if rest and not braced and not expansions and (not limit or len(group) + 1 < limit):
+                # pdflatex reads \big.5 as \big. 5: the digits follow the delimiter, outside its box.
+                group.append(node)
+                node = Node(token=rest[0])
+            elif rest:
                 node = Node(token=commands.BRACES, children=(node, *_walk(iter(rest), macros=_macros, depth=depth)))
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
