@@ -216,9 +216,11 @@ class Converter:
                     code = arg.token
                 else:
                     code = ""
-                decimal = UNICODE_DECIMAL_PATTERN.fullmatch(code)
+                # Digits in braces are a decimal code point, as in MathJax; x263A is hexadecimal. An unbraced argument
+                # is one character there, which the tokenizer splits off; digits after a macro's \unicode keep master's.
+                decimal = UNICODE_DECIMAL_PATTERN.fullmatch(code) if arg and arg.children else None
                 if decimal is not None:
-                    code = f"{int(decimal.group(1)):X}"  # decimal, as MathJax reads it; x263A is hexadecimal
+                    code = f"{int(decimal.group(1)):X}"
                 element = SubElement(parent, "mi")
                 element.text = f"&#x{code.lstrip('x')};"
             elif token == commands.RULE:

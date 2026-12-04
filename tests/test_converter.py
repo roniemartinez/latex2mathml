@@ -412,6 +412,10 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\unicode{x65}", r"\unicode{101}", id="hexadecimal-after-x"),
         pytest.param(r"\unicode{1114111}", r"\unicode{x10FFFF}", id="decimal-last-code-point"),
         pytest.param("\\unicode{" + "0" * 4299 + "65}", r"\unicode{x41}", id="leading-zeros-past-int-digit-limit"),
+        pytest.param(r"\unicode9786", r"\unicode{9}786", id="unbraced-one-digit"),
+        pytest.param(r"\unicode 9786", r"\unicode{9}786", id="unbraced-after-a-space"),
+        pytest.param(r"x^\unicode9786", r"x^\unicode{9}786", id="unbraced-as-a-superscript"),
+        pytest.param(r"\def\u{\unicode}\u9786", r"\unicode{x9786}", id="unbraced-digits-after-a-macro"),
     ],
 )
 def test_unicode_code_point(latex: str, expected: str) -> None:
