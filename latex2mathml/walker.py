@@ -69,6 +69,40 @@ def _walk(
             if len(children) == 0 or children[-1].token != commands.RIGHT:
                 raise ExtraLeftOrMissingRightError
             node = Node(token=token, children=children, delimiter=delimiter)
+        elif token in commands.BIG or token in commands.BIG_OPEN_CLOSE:
+            delimiter = next(tokens, None)
+            if delimiter is None or delimiter in (terminator, commands.CLOSING_BRACE):
+                raise NoAvailableTokensError  # the input or the group ends where the delimiter should be
+            # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, the first
+            # token is the delimiter, "." if there is none, and the rest is set after it in the same box.
+            braced = delimiter == commands.OPENING_BRACE
+            big_argument = _read_until_close_brace(tokens) if braced else [delimiter]
+            expansions = 0
+            while big_argument and big_argument[0] in _macros:
+                if depth + expansions >= MAX_MACRO_DEPTH:  # the expansions that led to this \big count too
+                    raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+                following = iter(big_argument[1:])
+                try:
+                    expanded = _expand_macro(big_argument[0], following, _macros)
+                except StopIteration:  # a macro whose arguments are not in \big's
+                    raise NoAvailableTokensError from None
+                big_argument = [*expanded, *following]
+                expansions += 1
+            delimiter, *big_rest = big_argument or ["."]
+            if delimiter.startswith(".") and delimiter[1:].isdigit():  # the tokenizer reads .5 as one number
+                delimiter, big_rest = ".", [delimiter[1:], *big_rest]
+            node = Node(token=token, text=delimiter)
+            if big_rest and not braced and not expansions and (not limit or len(group) + 1 < limit):
+                # pdflatex reads \big.5 as \big. 5: the digits follow the delimiter, outside its box.
+                group.append(node)
+                node = Node(token=big_rest[0])
+            elif big_rest:
+                # The rest is read at the depth its expansions reached, so that a \big in it that expands a macro
+                # again goes on counting from there.
+                node = Node(
+                    token=commands.BRACES,
+                    children=(node, *_walk(iter(big_rest), macros=_macros, depth=depth + expansions)),
+                )
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
@@ -287,8 +321,6 @@ def _walk(
             next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
             node = next_node._replace(attributes=attributes)
         elif token in (
-            *commands.BIG.keys(),
-            *commands.BIG_OPEN_CLOSE.keys(),
             commands.CLAP,
             commands.EMPH,
             commands.FBOX,
