@@ -1,5 +1,5 @@
 from itertools import chain
-from typing import Any, Iterator, NamedTuple, Optional
+from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
 from latex2mathml.exceptions import (
@@ -21,7 +21,8 @@ from latex2mathml.tokenizer import tokenize
 
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
-# What ends a cell or a row of a table: nothing before one is the operand, numerator or argument of what follows it.
+# What ends a cell or a row of a table. A script after one has an empty base; in a table's body, \over and \color
+# also stop at one.
 CELL_BOUNDARIES = ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN, commands.HLINE, commands.HDASHLINE)
 
 
@@ -35,22 +36,58 @@ class Node(NamedTuple):
     modifier: Optional[str] = None
 
 
+class _Tokens(Iterator[str]):
+    """The tokens left to read, and those put back to be read before them.
+
+    A cell boundary inside a macro's expansion can end a walk before the expansion is read; what is left of the
+    expansion is put back here, with its expansion depth, and read next by the walk that goes on with the table.
+    """
+
+    def __init__(self, tokens: Iterable[str]) -> None:
+        self._tokens = iter(tokens)
+        self._put_back: list[tuple[str, int]] = []
+        self.depth = 0  # the expansion depth of the last token read if it was put back, otherwise 0
+
+    def __next__(self) -> str:
+        if self._put_back:
+            token, self.depth = self._put_back.pop()
+            return token
+        self.depth = 0
+        return next(self._tokens)
+
+    def put_back(self, tokens: Iterable[tuple[str, int]]) -> None:
+        """Put tokens, each with its expansion depth, back in front of the rest, in their order."""
+        self._put_back.extend(reversed(list(tokens)))
+
+    def pending(self) -> list[tuple[str, int]]:
+        """The tokens put back and not yet read, in their order."""
+        return self._put_back[::-1]
+
+
 def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
-    tokens = tokenize(data)
+    tokens = _Tokens(tokenize(data))
     block = display == "block"
     return _walk(tokens, block=block, macros={} if macros is None else macros)
 
 
 def _walk(
-    tokens: Iterator[str],
+    tokens: _Tokens,
     terminator: Optional[str] = None,
     limit: int = 0,
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     depth: int = 0,
+    cells: bool = False,
     stops: tuple[str, ...] = (),
 ) -> list[Node]:
+    """Walk the tokens up to the terminator, the limit's number of nodes, or one of the stops.
+
+    cells is true when the walk reads a table's body or the rest of one of its cells. A cell boundary then ends what
+    \\over takes as its numerator, and the walks that read the rest of a cell (the argument of \\color and the
+    denominator of \\over) stop at one. Outside a table these read on across a line break, as pdflatex does.
+    """
     _macros = {} if macros is None else macros
+    cell_stops = CELL_BOUNDARIES if cells else ()
     group: list[Node] = []
     token: str
     has_available_tokens = False
@@ -260,16 +297,15 @@ def _walk(
             node = Node(token=token, text=args[-1], attributes=attributes)
         elif token == commands.COLOR:
             attributes = {"mathcolor": next(tokens)}
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES))
+            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, cells=cells, stops=cell_stops))
             sibling = None
-            if len(children) and children[-1].token in (terminator, *CELL_BOUNDARIES):
+            if len(children) and children[-1].token in (terminator, *cell_stops):
                 children, sibling = children[:-1], children[-1]
             group.append(Node(token=token, children=children, attributes=attributes))
-            if sibling:
-                group.append(sibling)
-                if sibling.token != terminator and sibling.token not in stops:
-                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
-            break
+            if sibling is None or sibling.token == terminator or sibling.token in stops:
+                group.extend(() if sibling is None else (sibling,))
+                break
+            node = sibling  # a boundary of the table whose body this walk reads: its next cell follows
         elif token in (commands.LEFTROOT, commands.UPROOT):
             # Consume the numeric argument but discard — MathML has no root index positioning
             tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
@@ -350,21 +386,22 @@ def _walk(
             elif token in (commands.ATOP, commands.BRACE, commands.BRACK, commands.CHOOSE):
                 attributes = {"linethickness": "0"}
 
-            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros, stops=CELL_BOUNDARIES))
+            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros, cells=cells, stops=cell_stops))
 
             sibling = None
-            if len(denominator) and denominator[-1].token in (terminator, *CELL_BOUNDARIES):
+            if len(denominator) and denominator[-1].token in (terminator, *cell_stops):
                 denominator, sibling = denominator[:-1], denominator[-1]
-            start = _cell_start(group)
+            start = _cell_start(group) if cells else 0
             numerator = group[start:]
 
+            # an operand is empty when nothing comes before or after the command in its cell, as LaTeX reads it
             if len(denominator) == 0:
-                if token in (commands.BRACE, commands.BRACK):
+                if token in (commands.BRACE, commands.BRACK) or cells:
                     denominator = (Node(token=commands.BRACES, children=()),)
                 else:
                     raise DenominatorNotFoundError
             if len(numerator) == 0:
-                if token in (commands.BRACE, commands.BRACK):
+                if token in (commands.BRACE, commands.BRACK) or cells:
                     numerator = [Node(token=commands.BRACES, children=())]
                 else:
                     raise NumeratorNotFoundError
@@ -375,13 +412,14 @@ def _walk(
                 children = (*numerator, *denominator)
             else:
                 children = (Node(token=commands.BRACES, children=tuple(numerator)), *denominator)
-            frac = Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter)
-            group = [*group[:start], frac]
-            if sibling is not None:
-                group.append(sibling)
-                if sibling.token != terminator and sibling.token not in stops:
-                    continue  # a cell or row boundary this walk does not stop at: the rest of the table follows
-            break
+            group = [
+                *group[:start],
+                Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter),
+            ]
+            if sibling is None or sibling.token == terminator or sibling.token in stops:
+                group.extend(() if sibling is None else (sibling,))
+                break
+            node = sibling  # a boundary of the table whose body this walk reads: its next cell follows
         elif token == commands.SQRT:
             root_nodes = None
             next_node = tuple(_walk(tokens, limit=1, macros=_macros))[0]
@@ -405,16 +443,26 @@ def _walk(
             else:
                 node = Node(token=token, children=(next_node, Node(token=commands.BRACES, children=())))
         elif token in commands.MATRICES:
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros))
-            sibling = None
-            if len(children) and children[-1].token == terminator:
-                children, sibling = children[:-1], children[-1]
-            if len(children) == 1 and children[0].token == commands.BRACES and children[0].children:
-                children = children[0].children
-            if sibling is not None:
-                group.extend([Node(token=token, children=children, alignment=""), sibling])
-                break
+            following = next(tokens, None)
+            if following is None:
+                raise NoAvailableTokensError
+            if following == commands.OPENING_BRACE:
+                # the braced argument is the table's body, as for \begin{matrix}; an empty one stays an empty group
+                children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros, cells=True))
+                if len(children) and children[-1].token == commands.CLOSING_BRACE:
+                    children = children[:-1]
+                node = Node(token=token, children=children or (Node(token=commands.BRACES, children=()),), alignment="")
             else:
+                tokens.put_back([(following, tokens.depth)])
+                children = tuple(_walk(tokens, terminator=terminator, macros=_macros, cells=True))
+                sibling = None
+                if len(children) and children[-1].token == terminator:
+                    children, sibling = children[:-1], children[-1]
+                if len(children) == 1 and children[0].token == commands.BRACES and children[0].children:
+                    children = children[0].children
+                if sibling is not None:
+                    group.extend([Node(token=token, children=children, alignment=""), sibling])
+                    break
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
             delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
@@ -481,24 +529,29 @@ def _walk(
             _parse_newenvironment(tokens, _macros)
             continue
         elif token in _macros:
-            if depth >= MAX_MACRO_DEPTH:
+            expansion_depth = max(depth, tokens.depth) + 1  # a token put back keeps its expansion's depth
+            if expansion_depth > MAX_MACRO_DEPTH:
                 raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
                 continue
-            chained = chain(iter(expanded_tokens), tokens)
+            expansion = iter(expanded_tokens)
+            chained = _Tokens(chain(expansion, tokens))
             remaining_limit = max(0, limit - len(group)) if limit else 0
-            group.extend(
-                _walk(
-                    chained,
-                    terminator=terminator,
-                    block=block,
-                    macros=_macros,
-                    depth=depth + 1,
-                    limit=remaining_limit,
-                    stops=stops,
-                )
+            nodes = _walk(
+                chained,
+                terminator=terminator,
+                block=block,
+                macros=_macros,
+                depth=expansion_depth,
+                limit=remaining_limit,
+                cells=cells,
+                stops=stops,
             )
+            group.extend(nodes)
+            if nodes and nodes[-1].token in stops:
+                # A cell boundary in the expansion ended the walk: the rest of the expansion is read after it.
+                tokens.put_back([*chained.pending(), *((rest, expansion_depth) for rest in expansion)])
             break
         else:
             node = Node(token=token)
@@ -513,7 +566,10 @@ def _walk(
 
 
 def _at_cell_start(group: list[Node]) -> bool:
-    """Whether the group is empty or ends in a cell boundary, so that its current cell or row has nothing yet."""
+    """Whether the group is empty or ends in a cell boundary, so that its current cell or row has nothing yet.
+
+    Outside a table this holds too: pdflatex sets a script after a line break on an empty base.
+    """
     return not group or group[-1].token in CELL_BOUNDARIES
 
 
@@ -568,7 +624,7 @@ def _get_style(node: Node) -> str:
 
 def _get_environment_node(
     token: str,
-    tokens: Iterator[str],
+    tokens: _Tokens,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     block: bool = False,
 ) -> Node:
@@ -595,12 +651,13 @@ def _get_environment_node(
         begin_expanded = _substitute_params(begin_body, args)
         end_expanded = _substitute_params(end_body, args)
         expanded = [*begin_expanded, *raw_tokens, *end_expanded]
-        result = _walk(iter(expanded), macros=_macros, block=block)
+        result = _walk(_Tokens(expanded), macros=_macros, block=block)
         if len(result) == 1:
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))
     terminator = rf"{commands.END}{{{environment}}}"
-    children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))
+    table = rf"\{environment}" in commands.MATRICES  # the environments written as a table, with a cell per &
+    children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block, cells=table))
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
     children = children[:-1]

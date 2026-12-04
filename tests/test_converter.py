@@ -58,8 +58,8 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\begin{matrix} a \\ _2 \end{matrix}", id="subscript-after-a-row-boundary"),
         pytest.param(r"\matrix{a \cr ^2}", id="superscript-after-cr"),
         pytest.param(r"\begin{matrix} a & ' \end{matrix}", id="prime-after-a-cell-boundary"),
-        pytest.param(r"\begin{array}{c} \hline ^2 \end{array}", id="superscript-after-hline"),
-        pytest.param(r"\begin{array}{c} \hdashline ^2 \end{array}", id="superscript-after-hdashline"),
+        pytest.param(r"\begin{array}{c} a \\ \hline ^2 \end{array}", id="superscript-after-hline"),
+        pytest.param(r"\begin{array}{c} a \\ \hdashline ^2 \end{array}", id="superscript-after-hdashline"),
         pytest.param(r"\begin{matrix} a & b \over c & d \end{matrix}", id="over-within-a-cell"),
         pytest.param(r"\begin{matrix} a \\ b \choose c \\ d \end{matrix}", id="choose-within-a-row"),
         pytest.param(r"\begin{matrix} a & \color{red} b & c \end{matrix}", id="color-within-a-cell"),
@@ -442,6 +442,35 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
 
 
 @pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\def\A{& a \over \A} \begin{matrix} \A \end{matrix}", id="through-a-denominator"),
+        pytest.param(r"\def\A{& \color{red} \A} \begin{matrix} \A \end{matrix}", id="through-color"),
+    ],
+)
+def test_macro_recursion_across_cells(latex: str) -> None:
+    """What a cell boundary leaves of an expansion keeps its depth, so a macro that recurses across cells stops."""
+    with pytest.raises(RecursionError, match=r"Maximum macro expansion depth \(100\) exceeded"):
+        convert(latex)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\def\x{a} " + r"\x" * 100, "a" * 100, id="macro-used-100-times"),
+        pytest.param(
+            r"\def\y{b & d} \def\x{a} \begin{matrix} c \over \y & " + r"\x" * 100 + r" \end{matrix}",
+            r"\begin{matrix} c \over b & d & " + "a" * 100 + r" \end{matrix}",
+            id="macro-used-100-times-after-a-cell-boundary-in-an-expansion",
+        ),
+    ],
+)
+def test_macro_depth_limit(latex: str, expected: str) -> None:
+    """The formula's own tokens after what a cell boundary left of an expansion are not counted in that expansion."""
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
     ("latex", "expected", "display"),
     [
         pytest.param(
@@ -504,10 +533,85 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(
+            r"\def\x{b \\ d} a \over \x",
+            r"a \over {b \\ d}",
+            "inline",
+            id="macro-holding-a-line-break-in-a-denominator",
+        ),
+        pytest.param(
+            r"\def\x{b \\ d} \color{red} \x c",
+            r"\color{red} b \\ d c",
+            "inline",
+            id="macro-holding-a-line-break-after-color",
+        ),
+        pytest.param(
+            r"\newcommand{\x}{b \\ d} \frac{\color{red} \x}{e}",
+            r"\frac{\color{red} b \\ d}{e}",
+            "inline",
+            id="macro-holding-a-line-break-after-color-in-an-argument",
+        ),
+        pytest.param(
+            r"\def\x{b & d} \begin{matrix} a \over \x & c \end{matrix}",
+            r"\begin{matrix} a \over b & d & c \end{matrix}",
+            "inline",
+            id="macro-holding-a-cell-boundary-in-a-denominator",
+        ),
+        pytest.param(
+            r"\def\x{b \\ d} \begin{matrix} \color{red} \x & c \end{matrix}",
+            r"\begin{matrix} \color{red} b \\ d & c \end{matrix}",
+            "inline",
+            id="macro-holding-a-row-boundary-after-color",
+        ),
+        pytest.param(
+            r"\def\y{b & d f} \def\x{\y \\ e} \begin{matrix} a \over \x & c \end{matrix}",
+            r"\begin{matrix} a \over b & d f \\ e & c \end{matrix}",
+            "inline",
+            id="macro-in-a-macro-holding-cell-boundaries",
+        ),
+        pytest.param(
+            r"\def\f#1#2{#1 & #2} \begin{matrix} \color{red} a \over \f{b}{d} & c \end{matrix}",
+            r"\begin{matrix} \color{red} a \over b & d & c \end{matrix}",
+            "inline",
+            id="macro-with-arguments-holding-a-cell-boundary",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
     assert convert(latex, display=display) == convert(expected, display=display)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"a \\ b \over c", r"{a \\ b} \over c", id="over-after-a-line-break"),
+        pytest.param(r"a \\ \over b", r"{a \\} \over b", id="over-right-after-a-line-break"),
+        pytest.param(r"a \over b \\ c", r"a \over {b \\ c}", id="over-before-a-line-break"),
+        pytest.param(
+            r"\begin{matrix} a & \over b \end{matrix}",
+            r"\begin{matrix} a & {} \over b \end{matrix}",
+            id="over-at-the-start-of-a-cell",
+        ),
+        pytest.param(
+            r"\begin{matrix} a & b \over & d \end{matrix}",
+            r"\begin{matrix} a & b \over {} & d \end{matrix}",
+            id="over-at-the-end-of-a-cell",
+        ),
+        pytest.param(
+            r"\begin{matrix} \over b \end{matrix}",
+            r"\begin{matrix} {} \over b \end{matrix}",
+            id="over-first-in-a-table",
+        ),
+        pytest.param(
+            r"\begin{matrix} a \\ b \choose \end{matrix}",
+            r"\begin{matrix} a \\ b \choose {} \end{matrix}",
+            id="choose-last-in-a-table",
+        ),
+    ],
+)
+def test_same_box_in_pdflatex(latex: str, expected: str) -> None:
+    """pdflatex sets each pair in the same box, so each pair converts the same."""
+    assert convert(latex) == convert(expected)
 
 
 def test_align_vs_align_star() -> None:
