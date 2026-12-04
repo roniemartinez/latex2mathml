@@ -380,6 +380,9 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\newenvironment{wrapper}{a +}{+ c} \begin{wrapper} b \end{wrapper}",
             id="newenvironment-multi-node",
         ),
+        pytest.param(r"\begin{array}[t]{c} a \end{array}", id="issue-665-array-top"),
+        pytest.param(r"\begin{array}[b]{cc} a & b \end{array}", id="issue-665-array-bottom"),
+        pytest.param(r"\begin{array}[c]{c} a \end{array}", id="issue-665-array-center"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -399,6 +402,21 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    "position",
+    [
+        pytest.param("t", id="top"),
+        pytest.param("b", id="bottom"),
+        pytest.param("c", id="center"),
+        pytest.param("x", id="other-letter"),
+    ],
+)
+def test_array_position(position: str) -> None:
+    assert convert(rf"\begin{{array}}[{position}]{{c|l}} a & b \\ c & d \end{{array}}") == convert(
+        r"\begin{array}{c|l} a & b \\ c & d \end{array}"
+    )
 
 
 @pytest.mark.parametrize(
