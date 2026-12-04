@@ -412,6 +412,11 @@ from latex2mathml.exceptions import (
         pytest.param(r"\class{c}\mbox{a $x$}^2", id="issue-661-class-on-mbox-with-math-and-a-superscript"),
         pytest.param(r"\style{color:red}\textbf{a b}", id="issue-661-style-on-textbf-without-math"),
         pytest.param(r"\class{c}\hbox{a b}", id="issue-661-class-on-hbox-without-math"),
+        pytest.param("\\text{a $x % $ ignored\n+y$ b}", id="issue-661-dollar-in-a-comment"),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{SS}}{\text{$\c$}}", id="issue-661-text-mathchoice-in-a-group"),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{SS}}\textstyle\text{$\c$}", id="issue-661-text-mathchoice-textstyle"
+        ),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -426,6 +431,9 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\sum_{\substack{1\le i\le n\\ i\ne j}}", id="issue-75-2-rows"),
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\text{a $\sum_i x$}", id="issue-661-text-sum-inline"),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{SS}}\displaystyle\text{$\c$}", id="issue-661-text-mathchoice-displaystyle"
+        ),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
     ],
@@ -530,6 +538,120 @@ def test_math_in_a_box_is_in_text_style(command: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("latex", "expected", "display"),
+    [
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{U}}\text{$\c$}", r"\text{$D$}", "block", id="text"),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{U}}{\text{$\c$}}", r"{\text{$D$}}", "block", id="text-in-a-group"),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\textstyle\text{$\c$}",
+            r"\textstyle\text{$T$}",
+            "block",
+            id="text-after-textstyle",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\scriptstyle\text{$\c$}",
+            r"\scriptstyle\text{$T$}",
+            "block",
+            id="text-after-scriptstyle",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\textstyle{\displaystyle\text{$\c$}}",
+            r"\textstyle{\displaystyle\text{$D$}}",
+            "block",
+            id="text-after-displaystyle-in-a-group",
+        ),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{U}}\text{$\c$}", r"\text{$T$}", "inline", id="text-inline"),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\displaystyle\text{$\c$}",
+            r"\displaystyle\text{$D$}",
+            "inline",
+            id="text-after-displaystyle-inline",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}{\text{$\c$}\over 2}",
+            r"{\text{$T$}\over 2}",
+            "block",
+            id="text-in-a-numerator",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\frac{\text{$\c$}}{2}",
+            r"\frac{\text{$T$}}{2}",
+            "block",
+            id="text-in-a-fraction",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}x^{\text{$\c$}}", r"x^{\text{$T$}}", "block", id="text-in-a-script"
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\text{$\c$}^2", r"\text{$D$}^2", "block", id="text-as-a-script-base"
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\left(\begin{matrix}\text{$\c$}\end{matrix}\right)",
+            r"\left(\begin{matrix}\text{$T$}\end{matrix}\right)",
+            "block",
+            id="text-in-a-matrix",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\begin{align*}a & \text{$\c$}\end{align*}",
+            r"\begin{align*}a & \text{$D$}\end{align*}",
+            "block",
+            id="text-in-align",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\sqrt{\text{$\c$}}", r"\sqrt{\text{$D$}}", "block", id="text-in-sqrt"
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\color{red}\text{$\c$}",
+            r"\color{red}\text{$D$}",
+            "block",
+            id="text-after-color",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\style{color:red}{\text{$\c$}}",
+            r"\style{color:red}{\text{$D$}}",
+            "block",
+            id="text-in-style",
+        ),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\left(\text{$\c$}\right)",
+            r"\left(\text{$D$}\right)",
+            "block",
+            id="text-in-left-right",
+        ),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{U}}\hbox{$\c$}", r"\hbox{$T$}", "block", id="hbox"),
+        pytest.param(r"\def\c{\mathchoice{D}{T}{S}{U}}\mbox{$\c$}", r"\mbox{$T$}", "block", id="mbox"),
+        pytest.param(
+            r"\def\c{\mathchoice{D}{T}{S}{U}}\displaystyle\hbox{$\c$}",
+            r"\displaystyle\hbox{$T$}",
+            "inline",
+            id="hbox-after-displaystyle",
+        ),
+    ],
+)
+def test_mathchoice_in_text_takes_the_style_around_it(latex: str, expected: str, display: str) -> None:
+    # The choices pdflatex makes with amsmath: \text sets its math in the style around it, which a group,
+    # \left...\right, \sqrt and \color keep, a fraction's parts and a script do not, and a matrix's cells do not; \hbox
+    # and \mbox set theirs in text style. \style is MathJax's, which keeps the style too.
+    assert convert(latex, display=display) == convert(expected, display=display)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"{\sum_i x_i \over n}", r"{\sum\nolimits_i x_i \over n}", id="numerator"),
+        pytest.param(
+            r"\left(\begin{matrix}\sum_i x\end{matrix}\right)",
+            r"\left(\begin{matrix}\sum\nolimits_i x\end{matrix}\right)",
+            id="matrix",
+        ),
+    ],
+)
+def test_sum_in_text_style_in_a_block_formula(latex: str, expected: str) -> None:
+    # pdflatex sets an \over numerator and a matrix's cells in text style, so \sum keeps its subscript there.
+    assert convert(latex, display="block") == convert(expected, display="block")
+
+
+@pytest.mark.parametrize(
     "empty",
     [
         pytest.param("$$", id="empty"),
@@ -559,11 +681,60 @@ def test_empty_formula_in_text(command: str, empty: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "line_end",
+    [
+        pytest.param("\n", id="lf"),
+        pytest.param("\r", id="cr"),
+        pytest.param("\r\n", id="crlf"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\hbox",
+        r"\mbox",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_dollar_in_a_comment_in_text(command: str, line_end: str) -> None:
+    # A comment runs to the end of its line, so a $ in it does not end the formula (pdflatex sets x+y here).
+    assert convert(command + "{a $x % $ c" + line_end + "+y$ b}") == convert(command + "{a $x+y$ b}")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_dollar_in_a_comment_before_math_in_text(command: str) -> None:
+    # Nor does a $ in a comment in the text start one.
+    assert convert(command + "{a % $\nb $x$}") == convert("{" + command + "{a % $\nb }{x}}")
+
+
+@pytest.mark.parametrize(
     "argument",
     [
         pytest.param("{a $x}", id="unclosed"),
         pytest.param("{$}", id="dollar-alone"),
         pytest.param("{$x$ $}", id="second-formula"),
+        pytest.param("{a $x % $\nb}", id="dollar-in-a-comment"),
     ],
 )
 @pytest.mark.parametrize(
@@ -672,6 +843,47 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\def\c{x}\text{$\c$}\def\c{y}", r"\text{$x$}", "inline", id="issue-661-def-in-text"),
+        pytest.param(
+            r"\newcommand{\c}{x}\text{$\c$}\newcommand{\c}{y}",
+            r"\text{$x$}",
+            "inline",
+            id="issue-661-newcommand-in-text",
+        ),
+        pytest.param(
+            r"\def\c#1{#1#1}\text{$\c x$}\def\c#1{y}",
+            r"\text{$xx$}",
+            "inline",
+            id="issue-661-macro-with-a-parameter-in-text",
+        ),
+        pytest.param(
+            r"\def\c{x}\text{$\newcommand\c z\c$}\text{$\c$}\c",
+            r"\text{$z$}\text{$x$}x",
+            "inline",
+            id="issue-661-definition-in-text-stays-there",
+        ),
+        pytest.param(
+            r"\def\c{x}\text{$\newcommand\c z\c$ $\c$}",
+            r"\text{$z$ $x$}",
+            "inline",
+            id="issue-661-definition-stays-in-its-formula",
+        ),
+        pytest.param(
+            r"\def\t{\text{$\c$}}\def\c{x}\t\def\c{y}\t",
+            r"\text{$x$}\text{$y$}",
+            "inline",
+            id="issue-661-text-from-a-macro",
+        ),
+        pytest.param(
+            r"\def\c{x}\begin{matrix}\text{$\c$}\end{matrix}\def\c{y}",
+            r"\begin{matrix}\text{$x$}\end{matrix}",
+            "inline",
+            id="issue-661-text-in-a-cell",
+        ),
+        pytest.param(
+            r"\def\c{x}a^{\text{$\c$}}\def\c{y}", r"a^{\text{$x$}}", "inline", id="issue-661-text-in-a-script"
+        ),
+        pytest.param(r"\def\c{x}{\text{$\c$}}\def\c{y}", r"{\text{$x$}}", "block", id="issue-661-text-in-a-group"),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
@@ -697,6 +909,34 @@ def test_reusable_macro() -> None:
     c = Converter(display="block")
     c.convert(r"\newcommand{\R}{\mathbb{R}}")
     assert c.convert(r"\R") == convert(r"\mathbb{R}", display="block")
+
+
+def test_definition_in_math_in_text_stays_there() -> None:
+    # TeX sets the text in a box, which ends the definitions made in it.
+    c = Converter()
+    c.convert(r"\text{$\newcommand\c z$}")
+    assert c.convert(r"\c") == convert(r"\c")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\hbox",
+        r"\mbox",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_math_in_text_takes_the_macros_where_it_is(command: str) -> None:
+    # The math in the text is walked after the formula, with the macros in force where the command is (pdflatex: x).
+    assert convert(r"\def\c{x}" + command + r"{a $\c$ b}\def\c{y}") == convert(command + "{a $x$ b}")
 
 
 def test_convert_to_element(snapshot: str) -> None:

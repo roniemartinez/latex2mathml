@@ -61,7 +61,7 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\.|\$|[^\\$]+", re.DOTALL)
+MATH_MODE_PATTERN = re.compile(r"\\.|%[^\r\n]*|\$|[^\\$%]+", re.DOTALL)
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -80,6 +80,31 @@ MOVABLE_LIMIT_TEXTS = {
     commands.VARLIMSUP: "lim&#x02006;sup",
     commands.VARPROJLIM: "proj&#x02006;lim",
 }
+
+
+# Elements whose children after the first are not in display style.
+SCRIPT_ELEMENTS = ("mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover")
+# Elements that take each child as one argument.
+ARGUMENT_ELEMENTS = ("mfrac", *SCRIPT_ELEMENTS)
+
+
+def _find_display_style(element: Element, target: Element, display: bool) -> Optional[bool]:
+    # Whether MathML sets the children of target, found below element, in display style; None if target is not there.
+    # display says whether element's parent sets element in display style. A displaystyle attribute sets the style of
+    # its element. An mtable and the children of an mfrac are not in display style, nor are the children after the
+    # first of an element in SCRIPT_ELEMENTS.
+    if "displaystyle" in element.attrib:
+        display = element.attrib["displaystyle"] == "true"
+    elif element.tag == "mtable":
+        display = False
+    if element is target:
+        return display
+    for index, child in enumerate(element):
+        in_display = display and element.tag != "mfrac" and not (index > 0 and element.tag in SCRIPT_ELEMENTS)
+        found = _find_display_style(child, target, in_display)
+        if found is not None:
+            return found
+    return None
 
 
 # Commands whose argument LaTeX typesets as text, in which $...$ is math.
@@ -119,6 +144,7 @@ class Converter:
         tag = "math"
         attrib = {"xmlns": self.xmlns, "display": self.display}
         math = Element(tag, attrib) if parent is None else SubElement(parent, tag, attrib)
+        self._math = math
         row = SubElement(math, "mrow")
         self._convert_group(iter(walk(latex, self.display, macros=self.macros)), row)
         return math
@@ -353,10 +379,15 @@ class Converter:
                         _row = SubElement(box, "mrow")
                         # An empty formula ($$ or $ $) leaves the mrow empty: walk raises when it has nothing to walk.
                         if next(tokenize(text), None) is not None:
-                            # \hbox and \mbox set their math in text style, \text and the \text.. commands in the style
-                            # around them, which the walker notes on the node.
-                            display = "block" if node.modifier == commands.DISPLAYSTYLE else "inline"
-                            self._convert_group(iter(walk(text, display, macros=self.macros)), _row)
+                            # \hbox and \mbox set their math in text style, as their mstyle says, and \text and the
+                            # \text.. commands in the style of the MathML around them. The math takes the macros in
+                            # force where the walker read the command, and a definition in it ends with it, as in TeX's
+                            # box.
+                            display = (
+                                "block" if _find_display_style(self._math, _row, self.display == "block") else "inline"
+                            )
+                            macros = dict(node.macros or {})
+                            self._convert_group(iter(walk(text, display, macros=macros)), _row)
             else:
                 if command in (
                     commands.FBOX,

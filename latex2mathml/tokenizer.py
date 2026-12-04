@@ -8,7 +8,7 @@ UNITS = ("in", "mm", "cm", "pt", "em", "ex", "pc", "bp", "dd", "cc", "sp", "mu")
 
 PATTERN = re.compile(
     rf"""
-    (?P<comment>%[^\n]+) |
+    (?P<comment>%[^\r\n]+) |
     (?P<letter>[a-zA-Z]) |
     (?P<subsup_operator>[_^])(?P<subsup_digit>\d) |
     (?P<dimension>-?\d+(?:\.\d+)?\s*(?:{"|".join(UNITS)})) |

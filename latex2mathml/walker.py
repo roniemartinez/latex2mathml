@@ -31,6 +31,7 @@ class Node(NamedTuple):
     text: Optional[str] = None
     attributes: Optional[dict[str, str]] = None
     modifier: Optional[str] = None
+    macros: Optional[dict[str, tuple[list[str], int]]] = None
 
 
 def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
@@ -310,10 +311,10 @@ def _walk(
             commands.TEXTUP,
             commands.VERB,
         ):
-            # amsmath sets the math in \text and the \text.. commands in the style around them, so a block formula's
-            # display style is noted on the node for the converter.
-            modifier = commands.DISPLAYSTYLE if block and token.startswith(commands.TEXT) else None
-            node = Node(token=token, text=next(tokens), modifier=modifier)
+            node = Node(token=token, text=next(tokens))
+            if _macros and (token in (commands.HBOX, commands.MBOX) or token.startswith(commands.TEXT)):
+                # The converter walks the math in the text after this walk ends, with the macros in force here.
+                node = node._replace(macros=dict(_macros))
         elif token == commands.HREF:
             attributes = {"href": next(tokens)}
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
