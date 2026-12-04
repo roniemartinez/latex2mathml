@@ -452,7 +452,8 @@ def test_text_parses_back(latex: str, text: str) -> None:
     ],
 )
 def test_escaped_characters_in_text(command: str) -> None:
-    assert convert(command + r"{a \& b \% c \# d \_}") == convert(command + "{a & b % c # d _}")
+    # A bare % would start a comment, which hides the closing brace in LaTeX, so \% is left to the snapshot.
+    assert convert(command + r"{a \& b \# d \_}") == convert(command + "{a & b # d _}")
 
 
 def test_attribute_parses_back() -> None:
