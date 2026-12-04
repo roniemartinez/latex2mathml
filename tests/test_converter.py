@@ -396,6 +396,15 @@ from latex2mathml.exceptions import (
         pytest.param(r"\verb|a{b}|", id="issue-660-verb"),
         pytest.param(r"\hbox{\\{a}}", id="issue-660-hbox-backslash-pair"),
         pytest.param("\\hbox{a\\\nb}", id="issue-660-hbox-backslash-before-line-break"),
+        pytest.param(r"\hbox{$\text{$c$}$}", id="issue-660-text-in-math-in-hbox"),
+        pytest.param(r"\hbox{$x^{\text{a $y$}}$ b}", id="issue-660-text-in-a-script-in-hbox"),
+        pytest.param(r"\text{\textbf{a}}", id="issue-660-command-in-text"),
+        pytest.param(r"\text{\emph{a}b}", id="issue-660-command-before-text"),
+        pytest.param(r"\text{\textcolor{red}{a} {b}}", id="issue-660-command-with-two-arguments"),
+        pytest.param(r"\text{\LaTeX{}b}", id="issue-660-command-with-an-empty-argument"),
+        pytest.param(r"\text{\textbf{{a}b}}", id="issue-660-group-in-a-command-argument"),
+        pytest.param(r"\text{\begin{tabular}{c}a\end{tabular}}", id="issue-660-environment-in-text"),
+        pytest.param(r"\hbox{\textbf{$x$}}", id="issue-660-command-around-math-in-hbox"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -422,6 +431,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
     [
         pytest.param("{a {b} c}", "{a b c}", id="group"),
         pytest.param(r"{\\{a}}", r"{\\a}", id="group-after-backslash-pair"),
+        pytest.param("{{a}{b}}", "{ab}", id="group-after-group"),
+        pytest.param("{a {b $x$} c}", "{a b $x$ c}", id="group-around-math"),
     ],
 )
 @pytest.mark.parametrize(
@@ -445,6 +456,7 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         r"\textsf",
         r"\texttt",
         r"\textup",
+        r"\underbar",
     ],
 )
 def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:

@@ -548,6 +548,10 @@ from latex2mathml.tokenizer import tokenize
         pytest.param("", [], id="empty"),
         pytest.param(r"\text{5 cm}", [r"\text", "5 cm"], id="issue-660-dimension-in-text"),
         pytest.param(r"\href{a{b}c}{x}", [r"\href", "a{b}c", "{", "x", "}"], id="issue-660-href"),
+        pytest.param("\\mbox{a%c\rb}", [r"\mbox", "a%c\rb"], id="issue-660-comment-ended-by-a-carriage-return"),
+        pytest.param("\\text{a % }\r b}", [r"\text", "a % }\r b"], id="issue-660-brace-in-a-comment-before-a-cr"),
+        pytest.param("\\text{a % }\r\n b}", [r"\text", "a % }\r\n b"], id="issue-660-brace-in-a-comment-before-crlf"),
+        pytest.param("\\color{red%c\r}x", [r"\color", "red%c\r", "x"], id="issue-660-comment-in-color-before-a-cr"),
     ],
 )
 def test_tokenize(latex: str, expected: list) -> None:
