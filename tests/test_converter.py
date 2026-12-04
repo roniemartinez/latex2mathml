@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -395,10 +400,29 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param("\\text{a % comment\nb}", id="issue-683-comment-in-text"),
+        pytest.param("\\text{%c\nab} x", id="issue-683-text-starts-with-comment"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param("\\mbox{a % c\n  b}", r"\mbox{a b}", id="mbox"),
+        pytest.param("\\hbox{%c\nab}", r"\hbox{ab}", id="hbox"),
+        pytest.param("\\textrm{a%\nb}", r"\textrm{ab}", id="bare-percent"),
+        pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
+        pytest.param("\\color{red%c\n}x", r"\color{red}x", id="color"),
+        pytest.param("\\textcolor{red%c\n}{x}", r"\textcolor{red}{x}", id="textcolor"),
+        pytest.param("\\text{a %c\rb}", r"\text{a b}", id="carriage-return"),
+        pytest.param("\\mbox{a%c\rb}", r"\mbox{ab}", id="mbox-carriage-return"),
+    ],
+)
+def test_comment_in_text(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
@@ -413,6 +437,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\text{50%}", NoAvailableTokensError, id="issue-683-comment-to-the-end"),
+        pytest.param(r"\text{a % b}", NoAvailableTokensError, id="issue-683-comment-after-text-to-the-end"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
