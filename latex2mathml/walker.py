@@ -189,14 +189,16 @@ def _walk(
             token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
         ):
             alphabet = token in commands.MATH_ALPHABETS
-            if font_argument and alphabet:
+            # \bm takes an alphabet's \egroup as an alphabet does: pdflatex sets \mathit\bm d and \mathbf{\bm}d as {}d.
+            takes_egroup = alphabet or token == commands.BM
+            if font_argument and takes_egroup:
                 # \mathit\mathrm{d}: \mathrm is all of \mathit's argument and takes the \egroup after it.
                 children = (Node(token=commands.BRACES, children=()),)
             else:
                 children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, font_argument=alphabet))
             if token in commands.LOCAL_FONTS and children and children[-1].token == terminator:
                 # The font command's argument ran into the } (or the \end) that closes its group.
-                if not (egroup and alphabet and len(children) == 1):
+                if not (egroup and takes_egroup and len(children) == 1):
                     raise NoAvailableTokensError
                 # \mathbf{\mathrm}: that } is \mathbf's \egroup, which \mathrm takes as an empty argument.
                 group.extend((Node(token=token, children=(Node(token=commands.BRACES, children=()),)), *children))
@@ -494,10 +496,18 @@ def _walk(
         elif token in _macros:
             if depth >= MAX_MACRO_DEPTH:
                 raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            if font_argument:
+                # A math alphabet takes a macro whole, as if it were braced: \mathit\f{dx} is \mathit{\f}{dx}. With \f
+                # as \mathrm, that \mathrm takes the \egroup that ends \mathit's argument, as in \mathit\mathrm{dx}, and
+                # a macro with a parameter takes the \egroup as its argument.
+                braced = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
+                group.extend(_walk(braced, limit=1, macros=_macros, font_argument=font_argument))
+                break
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
                 continue
-            chained = chain(iter(expanded_tokens), tokens)
+            expansion = iter(expanded_tokens)
+            chained = chain(expansion, tokens)
             remaining_limit = max(0, limit - len(group)) if limit else 0
             group.extend(
                 _walk(
@@ -510,6 +520,11 @@ def _walk(
                     egroup=egroup,
                 )
             )
+            if egroup and next(expansion, None) is not None:
+                # A parameter took the \egroup that ends a math alphabet's argument, and the macro goes on after it:
+                # \mathit\f^2 with \f#1 as #1y. pdflatex sets that rest inside the alphabet's atom in the default font,
+                # which these nodes cannot hold, and MathJax rejects the macro ("Missing argument for \f").
+                raise NoAvailableTokensError
             break
         else:
             node = Node(token=token)
