@@ -492,6 +492,7 @@ from latex2mathml.tokenizer import tokenize
             ["100", r"\%", "!", "100", r"\test"],
             id="comments",
         ),
+        pytest.param("x % hidden\r+y", ["x", "+", "y"], id="comment-ends-at-a-carriage-return"),
         pytest.param(
             r"{a \above 1pt b} + {c \above { 1.5 pt } d}",
             ["{", "a", r"\above", "1pt", "b", "}", "+", "{", "c", r"\above", "{", "1.5pt", "}", "d", "}"],

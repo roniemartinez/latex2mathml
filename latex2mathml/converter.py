@@ -6,7 +6,9 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
+from latex2mathml.tokenizer import tokenize
 from latex2mathml.walker import MULTIPRIMES, Node, walk
 
 COLUMN_ALIGNMENT_MAP = {"r": "right", "l": "left", "c": "center"}
@@ -59,7 +61,7 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
+MATH_MODE_PATTERN = re.compile(r"\\.|%[^\r\n]*|\$|[^\\$%]+", re.DOTALL)
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -78,6 +80,49 @@ MOVABLE_LIMIT_TEXTS = {
     commands.VARLIMSUP: "lim&#x02006;sup",
     commands.VARPROJLIM: "proj&#x02006;lim",
 }
+
+
+# Elements whose children after the first are not in display style.
+SCRIPT_ELEMENTS = ("mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover")
+# Elements that take each child as one argument.
+ARGUMENT_ELEMENTS = ("mfrac", *SCRIPT_ELEMENTS)
+
+
+def _find_display_style(element: Element, target: Element, display: bool) -> Optional[bool]:
+    # Whether MathML sets the children of target, found below element, in display style; None if target is not there.
+    # display says whether element's parent sets element in display style. A displaystyle attribute sets the style of
+    # its element. An mtable and the children of an mfrac are not in display style, nor are the children after the
+    # first of an element in SCRIPT_ELEMENTS.
+    if "displaystyle" in element.attrib:
+        display = element.attrib["displaystyle"] == "true"
+    elif element.tag == "mtable":
+        display = False
+    if element is target:
+        return display
+    for index, child in enumerate(element):
+        in_display = display and element.tag != "mfrac" and not (index > 0 and element.tag in SCRIPT_ELEMENTS)
+        found = _find_display_style(child, target, in_display)
+        if found is not None:
+            return found
+    return None
+
+
+# Commands whose argument LaTeX typesets as text, in which $...$ is math.
+TEXT_WITH_MATH_COMMANDS = frozenset(
+    (
+        commands.HBOX,
+        commands.MBOX,
+        commands.TEXT,
+        commands.TEXTBF,
+        commands.TEXTIT,
+        commands.TEXTMD,
+        commands.TEXTNORMAL,
+        commands.TEXTRM,
+        commands.TEXTSF,
+        commands.TEXTTT,
+        commands.TEXTUP,
+    )
+)
 
 
 class Mode(enum.Enum):
@@ -99,6 +144,7 @@ class Converter:
         tag = "math"
         attrib = {"xmlns": self.xmlns, "display": self.display}
         math = Element(tag, attrib) if parent is None else SubElement(parent, tag, attrib)
+        self._math = math
         row = SubElement(math, "mrow")
         self._convert_group(iter(walk(latex, self.display, macros=self.macros)), row)
         return math
@@ -306,18 +352,42 @@ class Converter:
         elif node.text is not None:
             if command == commands.MIDDLE:
                 element.text = "&#x{};".format(convert_symbol(node.text))
-            elif command == commands.HBOX:
+            elif command in TEXT_WITH_MATH_COMMANDS:
+                pieces = list(self._separate_by_mode(node.text))
+                box = parent
+                if len(pieces) > 1:
+                    # \style and \class go on the element that holds the text and the math, where MathJax sets them,
+                    # so that they reach the math. The text keeps the command's own attributes, its font.
+                    attributes = copy.deepcopy(commands.CONVERSION_MAP[command][1])
+                    element.attrib = dict(attributes)
+                    if command in (commands.HBOX, commands.MBOX):
+                        box.attrib.update(node.attributes or {})  # their mstyle
+                    else:
+                        # Text and math in one mrow, so that a script or a fraction takes them as one argument.
+                        parent.remove(element)
+                        box = SubElement(parent, "mrow", node.attributes or {})
+                        box.append(element)
                 mtext: Optional[Element] = element
-                for text, mode in self._separate_by_mode(node.text):
+                for text, mode in pieces:
                     if mode == Mode.TEXT:
                         if mtext is None:
-                            mtext = SubElement(parent, tag, attributes)
+                            mtext = SubElement(box, tag, attributes)
                         mtext.text = text.replace(" ", "&#x000A0;")
                         self._set_font(mtext, "mtext", font)
                         mtext = None
                     else:
-                        _row = SubElement(parent, "mrow")
-                        self._convert_group(iter(walk(text, macros=self.macros)), _row)
+                        _row = SubElement(box, "mrow")
+                        # An empty formula ($$ or $ $) leaves the mrow empty: walk raises when it has nothing to walk.
+                        if next(tokenize(text), None) is not None:
+                            # \hbox and \mbox set their math in text style, as their mstyle says, and \text and the
+                            # \text.. commands in the style of the MathML around them. The math takes the macros in
+                            # force where the walker read the command, and a definition in it ends with it, as in TeX's
+                            # box.
+                            display = (
+                                "block" if _find_display_style(self._math, _row, self.display == "block") else "inline"
+                            )
+                            macros = dict(node.macros or {})
+                            self._convert_group(iter(walk(text, display, macros=macros)), _row)
             else:
                 if command in (
                     commands.FBOX,
@@ -596,8 +666,12 @@ class Converter:
                 is_math_mode = not is_math_mode
             else:
                 string += match
+        if is_math_mode:
+            # The argument ends inside a formula. pdflatex stops there ("Missing $ inserted"), and MathJax raises
+            # "Math mode is not properly terminated".
+            raise NoAvailableTokensError
         if string:
-            yield string, Mode.MATH if is_math_mode else Mode.TEXT
+            yield string, Mode.TEXT
 
     @staticmethod
     def _convert_and_append_command(command: str, parent: Element, attributes: Optional[dict[str, str]] = None) -> None:
