@@ -395,6 +395,10 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"x^\not= y", id="issue-682-not-superscript"),
+        pytest.param(r"\frac a\not= b", id="issue-682-not-denominator"),
+        pytest.param(r"\sqrt\not=x", id="issue-682-not-radicand"),
+        pytest.param(r"x^{\not}= y", id="issue-682-not-braced-superscript"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -483,10 +487,92 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newcommand-bare-name",
         ),
+        pytest.param(r"\def\nn{\not\in}x^\nn", r"x^\not\in", "inline", id="issue-682-not-macro-as-superscript"),
+        pytest.param(r"\def\nn{\not\in}x_\nn", r"x_\not\in", "inline", id="issue-682-not-macro-as-subscript"),
+        pytest.param(r"\def\nn{\not\in}\sqrt\nn", r"\sqrt\not\in", "inline", id="issue-682-not-macro-as-radicand"),
+        pytest.param(
+            r"\newcommand{\n}[1]{\not#1}x^\n=", r"x^\not=", "inline", id="issue-682-not-macro-with-a-parameter"
+        ),
+        pytest.param(r"\def\nn{\not\in}{x^\nn}", r"{x^\not\in}", "inline", id="issue-682-not-macro-in-a-group"),
+        pytest.param(r"\def\ab{ab}x^\ab", r"x^ab", "inline", id="macro-as-superscript"),
+        pytest.param(r"\def\abc{abc}x^\abc_2", r"x^abc_2", "inline", id="macro-as-superscript-of-three-letters"),
+        pytest.param(
+            r"\newenvironment{e}{}{}\def\ab{ab}\begin{e}x^\ab\end{e}",
+            r"{x^ab}",
+            "inline",
+            id="macro-as-superscript-in-an-environment",
+        ),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
     assert convert(latex, display=display) == convert(expected, display=display)
+
+
+def _macro_chain(count: int) -> str:
+    # \Ma expands to \Mb, and so on: count macros, the last one expanding to x.
+    names = [rf"\M{''.join(chr(ord('a') + int(d)) for d in f'{i:03d}')}" for i in range(count)]
+    return "".join(rf"\def{name}{{{following}}}" for name, following in zip(names, [*names[1:], "x"]))
+
+
+@pytest.mark.parametrize(
+    ("count", "raises"),
+    [pytest.param(100, False, id="max-depth"), pytest.param(101, True, id="above-max-depth")],
+)
+def test_macro_depth_in_frac_argument(count: int, raises: bool) -> None:
+    latex = _macro_chain(count) + r"\frac\Maaa b"
+    if raises:
+        with pytest.raises(RecursionError):
+            convert(latex)
+    else:
+        assert convert(latex) == convert(r"\frac x b")
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\def\A{a\mathrel\A}\A", id="mathrel"),
+        pytest.param(r"\def\B{1\sqrt\B}\B", id="sqrt"),
+        pytest.param(r"\def\A{a\not\A}\A", id="not"),
+        pytest.param(r"\def\A{a\not\A}\A x", id="not-then-more"),
+        pytest.param(r"\def\A{a\widehat\A}\A", id="widehat"),
+        pytest.param(r"\def\A{a\kern\A}\A", id="kern"),
+        pytest.param(r"\def\A{a\mathchoice\A}\A", id="mathchoice"),
+        pytest.param(r"\def\A{a^{\A}}\A", id="braced-superscript"),
+        pytest.param(r"\def\A{a\frac\A\A}\A", id="frac"),
+        pytest.param(r"\def\A{a\hat\A}x^\A", id="hat-in-a-superscript"),
+    ],
+)
+def test_macro_recursion_through_an_argument_read_in_place(latex: str) -> None:
+    # The rest of each expansion is read after the argument, by the walk the macro is in: its tokens keep the depth
+    # of the expansion that made them. pdflatex stops with "TeX capacity exceeded".
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(100\) exceeded$"):
+        convert(latex)
+
+
+def test_macro_used_more_times_than_the_depth_limit() -> None:
+    assert convert(r"\def\a{x}" + r"\a" * 101) == convert("x" * 101)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("@@", id="in-place"),
+        pytest.param("{@}{@}", id="in-groups"),
+        pytest.param(r"\frac@@", id="as-arguments"),
+    ],
+)
+def test_macro_doubling(body: str) -> None:
+    # \b uses \a twice, \c uses \b twice, and so on: \k expands 2047 times
+    names = [rf"\{letter}" for letter in "abcdefghijk"]
+    definitions = "".join(rf"\def{name}{{{body.replace('@', inner)}}}" for inner, name in zip(names, names[1:]))
+    with pytest.raises(RecursionError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"):
+        convert(r"\def\a{x}" + definitions + names[-1])
+
+
+def test_macro_expansion_limit() -> None:
+    assert convert(r"\def\a{x}" + r"\a" * 1000) == convert("x" * 1000)
+    with pytest.raises(RecursionError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"):
+        convert(r"\def\a{x}" + r"\a" * 1001)
 
 
 def test_align_vs_align_star() -> None:
