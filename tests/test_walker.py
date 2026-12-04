@@ -14,6 +14,7 @@ from latex2mathml.exceptions import (
     LimitsMustFollowMathOperatorError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
     NumeratorNotFoundError,
 )
 from latex2mathml.walker import Node, walk
@@ -1770,5 +1771,109 @@ def test_walk(latex: str, expected: list) -> None:
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
+    with pytest.raises(exception):
+        walk(latex)
+
+
+@pytest.mark.parametrize(
+    "latex, expected",
+    [
+        pytest.param(
+            r"\begin{matrix}\genfrac(){0pt}{1}{a}{b} & c \\ d\end{matrix}",
+            [
+                Node(
+                    token=r"\matrix",
+                    children=(
+                        Node(
+                            token=r"\genfrac",
+                            children=(
+                                Node(token="{}", children=(Node(token="a"),)),
+                                Node(token="{}", children=(Node(token="b"),)),
+                            ),
+                            delimiter="()",
+                            attributes={"linethickness": "0pt"},
+                            modifier=r"\textstyle",
+                        ),
+                        Node(token="&"),
+                        Node(token="c"),
+                        Node(token=r"\\"),
+                        Node(token="d"),
+                    ),
+                    alignment="",
+                )
+            ],
+            id="genfrac-then-cell-end",
+        ),
+    ],
+)
+def test_genfrac_in_cells(latex: str, expected: list) -> None:
+    assert walk(latex) == expected
+
+
+# \genfrac takes six arguments; pdflatex stops when the input, the group or the cell ends before the last.
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\genfrac", id="no-arguments"),
+        pytest.param(r"\genfrac(", id="one-delimiter"),
+        pytest.param(r"\genfrac()", id="delimiters-only"),
+        pytest.param(r"\genfrac(){0pt}", id="no-style"),
+        pytest.param(r"\genfrac(){0pt}{1}", id="no-numerator"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}", id="no-denominator"),
+        pytest.param(r"{\genfrac(", id="unclosed-group"),
+        pytest.param(r"{\genfrac(}", id="group-ends-after-one-delimiter"),
+        pytest.param(r"{\genfrac(}{0pt}{1}{a}{b}", id="closing-brace-as-delimiter"),
+        pytest.param(r"\genfrac(}{0pt}{1}{a}{b}", id="stray-closing-brace-as-delimiter"),
+        pytest.param(r"{\genfrac(){0pt}}", id="group-ends-before-style"),
+        pytest.param(r"{\genfrac(){0pt}{1}{a}}", id="group-ends-before-denominator"),
+        pytest.param(r"\genfrac(){0pt}{1}{a}}", id="closing-brace-as-denominator"),
+        pytest.param(r"\frac{\genfrac(){0pt}{1}{a}}{y}", id="numerator-ends-before-denominator"),
+        pytest.param(r"\frac{{\genfrac(){0pt}{1}{a}}}{y}", id="group-in-numerator-ends-before-denominator"),
+        pytest.param(r"\frac{{\genfrac(}{0pt}{1}{a}{b}}{y}", id="group-in-numerator-ends-after-one-delimiter"),
+        pytest.param(r"\left(\genfrac(\right)", id="right-as-delimiter"),
+        pytest.param(r"\left(\genfrac(\right{0pt}{1}{a}{b}\right", id="right-as-delimiter-before-arguments"),
+        pytest.param(r"\left(\genfrac(){0pt}{1}{a}\right)", id="right-as-denominator"),
+        pytest.param(r"\sqrt[\genfrac(){0pt}{1}{a}]{b}", id="bracket-as-denominator"),
+        pytest.param(r"\begin{matrix}\genfrac( & a\end{matrix}", id="cell-end-as-delimiter"),
+        pytest.param(
+            r"\begin{matrix}\genfrac(&{0pt}{1}{a}{b}\end{matrix}", id="cell-end-as-delimiter-before-arguments"
+        ),
+        pytest.param(r"\genfrac&&{0pt}{1}{a}{b}", id="ampersands-as-delimiters"),
+        pytest.param(r"\begin{matrix}\genfrac(){0pt} & a\end{matrix}", id="cell-end-as-style"),
+        pytest.param(r"\begin{matrix}\genfrac(){0pt}{1} & a \\ b & c\end{matrix}", id="cell-end-as-numerator"),
+        pytest.param(r"\begin{matrix}\genfrac(){0pt}{1}{a} & a \\ b & c\end{matrix}", id="cell-end-as-denominator"),
+        pytest.param(r"\begin{matrix}\genfrac(){0pt}{1}{a} \\ b\end{matrix}", id="row-end-as-denominator"),
+        pytest.param(r"\begin{matrix}\genfrac(){0pt}{1}{a} \cr b\end{matrix}", id="cr-as-denominator"),
+    ],
+)
+def test_genfrac_missing_argument(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError):
+        walk(latex)
+
+
+# An argument cannot be the end of a cell or a row: pdflatex stops there with "Misplaced \cr" or "Missing } inserted".
+@pytest.mark.parametrize(
+    "latex, exception",
+    [
+        pytest.param(r"\begin{matrix}\frac{a} & b \\ c & d\end{matrix}", NoAvailableTokensError, id="frac"),
+        pytest.param(r"\begin{matrix}\sqrt & b \\ c & d\end{matrix}", NoAvailableTokensError, id="sqrt"),
+        pytest.param(r"\begin{matrix}\frac{a} \\ c\end{matrix}", NoAvailableTokensError, id="row-end"),
+        pytest.param(
+            r"\begin{matrix}x^ & b \\ c & d\end{matrix}", MissingSuperScriptOrSubscriptError, id="superscript"
+        ),
+        pytest.param(
+            r"\begin{matrix}\def\A{\genfrac}\frac\A(){0pt}{1}ab & a \\ b & c\end{matrix}",
+            NoAvailableTokensError,
+            id="macro-of-genfrac-as-numerator",
+        ),
+        pytest.param(
+            r"\begin{matrix}\def\A{\genfrac(){0pt}}\frac\A{1}{a}{b} & a \\ b & c\end{matrix}",
+            NoAvailableTokensError,
+            id="macro-of-genfrac-and-delimiters-as-numerator",
+        ),
+        pytest.param(r"\begin{matrix}\def\A{x}\frac\A & b \\ c & d\end{matrix}", NoAvailableTokensError, id="macro"),
+    ],
+)
+def test_argument_at_cell_end(latex: str, exception: type[Exception]) -> None:
     with pytest.raises(exception):
         walk(latex)
