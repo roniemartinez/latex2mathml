@@ -1752,6 +1752,49 @@ from latex2mathml.walker import Node, walk
             [Node(token=r"\sqrt", children=(Node(token="a"),)), Node(token="b")],
             id="issue-678-macro-as-radicand",
         ),
+        # LaTeX looks for the [ of an optional argument before it expands a macro, so a macro that expands to [3]
+        # is the argument: pdflatex sets \def\A{[3]}\sqrt\A x as \sqrt{[}3]x, not as \sqrt[3]x.
+        pytest.param(
+            r"\def\A{[3]}\sqrt\A x",
+            [Node(token=r"\sqrt", children=(Node(token="["),)), Node(token="3"), Node(token="]"), Node(token="x")],
+            id="issue-663-macro-after-sqrt-is-not-an-index",
+        ),
+        pytest.param(
+            r"\def\A{[}\xrightarrow\A x]y",
+            [
+                Node(token=r"\xrightarrow", children=(Node(token="["),)),
+                Node(token="x"),
+                Node(token="]"),
+                Node(token="y"),
+            ],
+            id="issue-663-macro-after-arrow-is-not-an-option",
+        ),
+        pytest.param(
+            r"\def\A{[}\smash\A t]x",
+            [
+                Node(token=r"\smash", children=(Node(token="["),), attributes={"height": "0px", "depth": "0px"}),
+                Node(token="t"),
+                Node(token="]"),
+                Node(token="x"),
+            ],
+            id="issue-663-macro-after-smash-is-not-an-option",
+        ),
+        pytest.param(
+            r"\def\A{[r]}\begin{matrix*}\A a\end{matrix*}",
+            [
+                Node(
+                    token=r"\matrix*",
+                    children=(Node(token="["), Node(token="r"), Node(token="]"), Node(token="a")),
+                    alignment="",
+                )
+            ],
+            id="issue-663-macro-after-begin-is-not-an-option",
+        ),
+        pytest.param(
+            r"\def\A{\sqrt[3]}\A x",
+            [Node(token=r"\root", children=(Node(token="x"), Node(token="3")))],
+            id="issue-663-index-inside-a-macro",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1871,11 +1914,76 @@ def test_walk(latex: str, expected: list) -> None:
             MaxMacroExpansionsExceededError,
             id="issue-663-macro-doubling",
         ),
+        # each expansion doubles its second argument: 24 expansions would make 2**24 tokens
+        pytest.param(
+            r"\def\D#1#2{#1{#2#2}}" + r"\D{" * 24 + r"\F" + "}" * 24 + "{x}",
+            MaxMacroExpansionsExceededError,
+            id="issue-663-argument-doubling",
+        ),
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
     with pytest.raises(exception):
         walk(latex)
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param("\\begin\n{matrix}a&b\\end{matrix}", id="newline-after-begin"),
+        pytest.param("\\begin\t{matrix}a&b\\end{matrix}", id="tab-after-begin"),
+        pytest.param("\\begin%c\n{matrix}a&b\\end{matrix}", id="comment-after-begin"),
+        pytest.param("\\begin{matrix}a&b\\end\n{matrix}", id="newline-after-end"),
+        pytest.param("\\begin{matrix}a&b\\end%c\n{matrix}", id="comment-after-end"),
+    ],
+)
+def test_begin_and_end_with_whitespace_or_a_comment(latex: str) -> None:
+    # pdflatex sets each as \begin{matrix}a&b\end{matrix}
+    assert walk(latex) == walk(r"\begin{matrix}a&b\end{matrix}")
+
+
+def test_user_environment_after_a_newline() -> None:
+    assert walk("\\newenvironment{r}{(}{)}\\begin\n{r}x\\end{r}") == walk(r"\newenvironment{r}{(}{)}\begin{r}x\end{r}")
+
+
+def test_macro_tokens_limit() -> None:
+    assert walk(r"\def\a{" + "x" * 100_000 + r"}\a") == [Node(token="x")] * 100_000
+    with pytest.raises(
+        MaxMacroExpansionsExceededError, match=r"^Macro expansions produced more than 100000 tokens$"
+    ) as error:
+        walk(r"\def\a{" + "x" * 100_001 + r"}\a")
+    assert isinstance(error.value, RecursionError)
+
+
+def test_macro_tokens_counted_together() -> None:
+    latex = r"\def\a{" + "x" * 200 + r"}" + r"\a" * 500 + r"\def\b{x}"
+    assert len(walk(latex)) == 100_000
+    with pytest.raises(MaxMacroExpansionsExceededError, match=r"^Macro expansions produced more than 100000 tokens$"):
+        walk(latex + r"\b")
+
+
+def test_environment_tokens_count_toward_the_limit() -> None:
+    definition = r"\newenvironment{e}{" + "x" * 50_000 + "}{}"
+    assert len(walk(definition + r"\begin{e}\end{e}" * 2)) == 2
+    with pytest.raises(MaxMacroExpansionsExceededError, match=r"^Macro expansions produced more than 100000 tokens$"):
+        walk(definition + r"\begin{e}\end{e}" * 2 + r"\begin{e}\end{e}")
+
+
+def test_nesting_limit_in_a_formula_with_macros() -> None:
+    # a macro can nest its expansion again in each group it opens, so a formula that has expanded one may not nest
+    # more than 200 deep (the formula's own walk is one level)
+    assert walk(r"\def\a{x}\a" + "{" * 199 + "x" + "}" * 199)[0] == Node(token="x")
+    with pytest.raises(
+        MaxMacroDepthExceededError, match=r"^Maximum nesting depth \(200\) exceeded in a formula with macros$"
+    ):
+        walk(r"\def\a{x}\a" + "{" * 200 + "x" + "}" * 200)
+
+
+def test_nesting_without_macros_is_not_limited() -> None:
+    expected = Node(token="x")
+    for _ in range(250):
+        expected = Node(token="{}", children=(expected,))
+    assert walk("{" * 250 + "x" + "}" * 250) == [expected]
 
 
 def test_macro_recursion_error() -> None:

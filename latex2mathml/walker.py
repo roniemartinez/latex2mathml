@@ -1,3 +1,4 @@
+from itertools import islice
 from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -24,6 +25,8 @@ from latex2mathml.tokenizer import tokenize
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
 MAX_MACRO_EXPANSIONS = 1000
+MAX_MACRO_TOKENS = 100_000
+MAX_NESTING = 200
 
 
 class Node(NamedTuple):
@@ -36,20 +39,44 @@ class Node(NamedTuple):
     modifier: Optional[str] = None
 
 
+class Expansions:
+    """What the macros of one formula have used so far: the number of expansions, the tokens they produced and how
+    deeply the walk and the conversion are nested. Every walk of the formula shares it, those of its environments'
+    expansions and of its \\hbox{$...$} included.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.tokens = 0
+        self.nesting = 0
+
+    def enter(self) -> None:
+        """Go one group, argument, environment or box deeper.
+
+        A macro can open as many levels as it likes before it expands again, so once a macro has expanded, nesting
+        past MAX_NESTING raises MaxMacroDepthExceededError before Python's own recursion limit is reached. An error ends
+        the conversion of the formula, so nothing calls leave after one.
+        """
+        self.nesting += 1
+        if self.count and self.nesting > MAX_NESTING:
+            raise MaxMacroDepthExceededError(f"Maximum nesting depth ({MAX_NESTING}) exceeded in a formula with macros")
+
+    def leave(self) -> None:
+        self.nesting -= 1
+
+
 class _Tokens(Iterator[str]):
     """The tokens left to read. A macro's expansion is read before the tokens after the macro.
 
     Each token keeps the number of expansions that produced it, so a macro that keeps expanding into itself is
-    stopped and one used many times is not. The expansions of one formula are counted together, those inside an
-    environment's expansion included.
+    stopped and one used many times is not.
     """
 
-    def __init__(self, tokens: Iterable[str], depth: int = 0, parent: Optional["_Tokens"] = None) -> None:
+    def __init__(self, tokens: Iterable[str], depth: int = 0, expansions: Optional[Expansions] = None) -> None:
         self._tokens = iter(tokens)
         self._pushed: list[tuple[str, int]] = []
         self._depth = depth
-        self._root: _Tokens = self if parent is None else parent._root
-        self._expansions = 0
+        self.expansions = Expansions() if expansions is None else expansions
         self.depth = depth
 
     def __next__(self) -> str:
@@ -63,23 +90,47 @@ class _Tokens(Iterator[str]):
     def unread(self, token: str) -> None:
         self._pushed.append((token, self.depth))
 
+    def peek(self) -> Optional[str]:
+        token = next(self, None)
+        if token is not None:
+            self.unread(token)
+        return token
+
     def expand(self) -> int:
         """Count an expansion of the token last read and return the depth of the tokens it expands to."""
         if self.depth >= MAX_MACRO_DEPTH:
             raise MaxMacroDepthExceededError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
-        self._root._expansions += 1
-        if self._root._expansions > MAX_MACRO_EXPANSIONS:
+        self.expansions.count += 1
+        if self.expansions.count > MAX_MACRO_EXPANSIONS:
             raise MaxMacroExpansionsExceededError(
                 f"Maximum number of macro expansions ({MAX_MACRO_EXPANSIONS}) exceeded"
             )
         return self.depth + 1
 
-    def push(self, tokens: list[str], depth: int) -> None:
-        self._pushed.extend((token, depth) for token in reversed(tokens))
+    def expansion(self, tokens: Iterable[str]) -> list[str]:
+        """Take the tokens of an expansion, which count toward the formula's MAX_MACRO_TOKENS.
+
+        Counting expansions does not bound the tokens they make: a macro that doubles an argument makes 2**n tokens
+        from n expansions. Only as many tokens as are left under the limit, and one more, are taken from tokens.
+        """
+        room = MAX_MACRO_TOKENS - self.expansions.tokens
+        expansion = list(islice(tokens, room + 1))
+        if len(expansion) > room:
+            raise MaxMacroExpansionsExceededError(f"Macro expansions produced more than {MAX_MACRO_TOKENS} tokens")
+        self.expansions.tokens += len(expansion)
+        return expansion
+
+    def push(self, tokens: Iterable[str], depth: int) -> None:
+        self._pushed.extend((token, depth) for token in reversed(self.expansion(tokens)))
 
 
-def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
-    tokens = _Tokens(tokenize(data))
+def walk(
+    data: str,
+    display: str = "inline",
+    macros: Optional[dict[str, tuple[list[str], int]]] = None,
+    expansions: Optional[Expansions] = None,
+) -> list[Node]:
+    tokens = _Tokens(tokenize(data), expansions=expansions)
     block = display == "block"
     return _walk(tokens, block=block, macros={} if macros is None else macros)
 
@@ -95,6 +146,7 @@ def _walk(
     group: list[Node] = []
     token: str
     has_available_tokens = False
+    tokens.expansions.enter()
     for token in tokens:
         has_available_tokens = True
         if token == terminator:
@@ -246,8 +298,10 @@ def _walk(
                 group.extend((node, next_node))
                 continue
         elif token in commands.EXTENSIBLE_ARROWS:
+            # LaTeX looks for [ before it expands a macro: \xrightarrow\A with \A as [ is \xrightarrow{[}
+            bracket = tokens.peek() == commands.OPENING_BRACKET
             children = _arguments(tokens, 1, terminator, _macros)
-            if children[0].token == commands.OPENING_BRACKET:
+            if bracket:
                 children = (
                     Node(
                         token=commands.BRACES,
@@ -279,9 +333,10 @@ def _walk(
                 dims.append(_unwrap_token(arg))
             node = Node(token=token, attributes={"width": dims[0], "height": dims[1]})
         elif token == commands.SMASH:
+            bracket = tokens.peek() == commands.OPENING_BRACKET
             children = _arguments(tokens, 1, terminator, _macros)
             attributes = {"height": "0px", "depth": "0px"}
-            if children[0].token == commands.OPENING_BRACKET:
+            if bracket:
                 opt = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
                 if opt and opt[0].token == "b":
                     attributes = {"depth": "0px"}
@@ -423,8 +478,10 @@ def _walk(
             break
         elif token == commands.SQRT:
             root_nodes = None
+            # \sqrt\A with \A as [3] is \sqrt{[}3]: LaTeX looks for the [ of an index before it expands a macro
+            bracket = tokens.peek() == commands.OPENING_BRACKET
             next_node = _arguments(tokens, 1, None, _macros)[0]
-            if next_node.token == commands.OPENING_BRACKET:
+            if bracket:
                 root_nodes = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=_macros))[:-1]
                 next_node = _arguments(tokens, 1, None, _macros)[0]
                 if len(root_nodes) > 1:
@@ -532,6 +589,7 @@ def _walk(
             break
     if not has_available_tokens:
         raise NoAvailableTokensError
+    tokens.expansions.leave()
     return group
 
 
@@ -623,21 +681,22 @@ def _get_environment_node(
             raw_tokens.append(t)
         if not found_end:
             raise MissingEndError
-        begin_expanded = _substitute_params(begin_body, args)
-        end_expanded = _substitute_params(end_body, args)
+        begin_expanded = tokens.expansion(_substitute_params(begin_body, args))
+        end_expanded = tokens.expansion(_substitute_params(end_body, args))
         expanded = [*begin_expanded, *raw_tokens, *end_expanded]
-        result = _walk(_Tokens(expanded, depth, parent=tokens), macros=_macros, block=block)
+        result = _walk(_Tokens(expanded, depth, tokens.expansions), macros=_macros, block=block)
         if len(result) == 1:
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))
     terminator = rf"{commands.END}{{{environment}}}"
+    bracket = tokens.peek() == commands.OPENING_BRACKET  # as for \sqrt, a macro that expands to [r] is not the option
     children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
     children = children[:-1]
     alignment = ""
 
-    if len(children) and children[0].token == commands.OPENING_BRACKET:
+    if bracket and len(children) and children[0].token == commands.OPENING_BRACKET:
         children_iter = iter(children)
         next(children_iter)  # remove BRACKET
         for c in children_iter:
@@ -750,29 +809,25 @@ def _parse_declare_math_operator(tokens: Iterator[str], macros: dict[str, tuple[
     macros[name] = ([rf"\operatorname{{{text}}}"], 0)
 
 
-def _substitute_params(body: list[str], args: list[list[str]]) -> list[str]:
-    if not args:
-        return list(body)
-    expanded: list[str] = []
+def _substitute_params(body: list[str], args: list[list[str]]) -> Iterator[str]:
+    """Yield the body with each #n replaced by argument n, one token at a time, so that _Tokens.expansion can stop
+    a substitution that makes too many tokens before it is complete."""
     body_iter = iter(body)
     for tok in body_iter:
-        if tok == "#":
+        if tok == "#" and args:
             param_num = next(body_iter, "")
             if param_num.isdigit() and 1 <= int(param_num) <= len(args):
-                expanded.extend(args[int(param_num) - 1])
+                yield from args[int(param_num) - 1]
             else:
-                expanded.append(tok)
+                yield tok
                 if param_num:
-                    expanded.append(param_num)
+                    yield param_num
         else:
-            expanded.append(tok)
-    return expanded
+            yield tok
 
 
-def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> list[str]:
+def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> Iterator[str]:
     body, nargs = macros[token]
-    if nargs == 0:
-        return list(body)
     args: list[list[str]] = []
     for _ in range(nargs):
         args.append(_consume_brace_arg(tokens))

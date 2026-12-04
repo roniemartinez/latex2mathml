@@ -16,8 +16,8 @@ PATTERN = re.compile(
     (?P<number>\d+(?:\.\d+)?) |
     (?P<dot_decimal>\.\d*) |
     (?P<escaped>\\[\\\[\]{{}}\s!,:>;|_%#$&]) |
-    (?P<begin_end>\\(?:begin|end)\s*{{[a-zA-Z]+\*?}}) |
-    (?P<operatorname>\\operatorname(?:withlimits|\*)?\s*{{[a-zA-Z\s*]+\*?\s*}}) |
+    (?P<begin_end>\\(?:begin|end)(?:\s|%[^\n]*\n)*{{[a-zA-Z]+\*?}}) |
+    (?P<operatorname>\\operatorname(?:withlimits|\*)?(?:\s|%[^\n]*\n)*{{[a-zA-Z\s*]+\*?\s*}}) |
     (?P<text_cmd>\\(?:cla(?:p|ss)|color(?!box)|emph|fbox|hbox|href|llap|mbox|rlap|style
         |tag\*?|text(?:bf|color|it|md|normal|rm|sf|tt|up)?|underbar))\s*{{(?P<text_content>[^}}]*)}} |
     (?P<frac_cmd>\\[cdt]?frac)\s*(?P<frac_arg1>[.\d])\s*(?P<frac_arg2>[.\d])? |
@@ -29,6 +29,7 @@ PATTERN = re.compile(
     """,
     re.VERBOSE,
 )
+SPACE_OR_COMMENT = re.compile(r"\s|%[^\n]*")
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -59,6 +60,6 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
                 yield captured.replace(" ", "")
                 continue
             if captured.startswith((commands.BEGIN, commands.END, commands.OPERATORNAME)):
-                yield "".join(captured.split(" "))
+                yield SPACE_OR_COMMENT.sub("", captured)  # \begin%c<newline>{cases} is \begin{cases}
                 continue
             yield captured
