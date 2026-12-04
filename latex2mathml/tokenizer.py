@@ -2,6 +2,7 @@ import re
 from typing import Iterator
 
 from latex2mathml import commands
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
 
 UNITS = ("in", "mm", "cm", "pt", "em", "ex", "pc", "bp", "dd", "cc", "sp", "mu")
@@ -15,8 +16,8 @@ PATTERN = re.compile(
     (?P<number>\d+(?:\.\d+)?) |
     (?P<dot_decimal>\.\d*) |
     (?P<escaped>\\[\\\[\]{{}}\s!,:>;|_%#$&]) |
-    (?P<begin_end>\\(?:begin|end)\s*{{[a-zA-Z]+\*?}}) |
-    (?P<operatorname>\\operatorname(?:withlimits|\*)?\s*{{[a-zA-Z\s*]+\*?\s*}}) |
+    (?P<begin_end>\\(?:begin|end)(?:\s|%[^\n]*\n)*{{[a-zA-Z]+\*?}}) |
+    (?P<operatorname>\\operatorname(?:withlimits|\*)?(?:\s|%[^\n]*\n)*{{[a-zA-Z\s*]+\*?\s*}}) |
     (?P<text_cmd>\\(?:cla(?:p|ss)|color(?!box)|emph|fbox|hbox|href|llap|mbox|rlap|style
         |tag\*?|text(?:bf|color|it|md|normal|rm|sf|tt|up)?|underbar))\s*{{(?P<text_content>[^}}]*)}} |
     (?P<frac_cmd>\\[cdt]?frac)\s*(?P<frac_arg1>[.\d])\s*(?P<frac_arg2>[.\d])? |
@@ -28,6 +29,7 @@ PATTERN = re.compile(
     """,
     re.VERBOSE,
 )
+SPACE_OR_COMMENT = re.compile(r"\s|%[^\n]*")
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -38,11 +40,13 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     :param skip_comments: Flag to skip comments (default=True).
     """
     for match in PATTERN.finditer(latex_string):
-        tokens = tuple(filter(lambda x: x is not None, match.groups()))
-        if tokens[0].startswith(commands.VERB):
+        if match.group("verb") is not None:
             yield commands.VERB
-            yield tokens[2]  # verb_content
+            yield match.group("verb_content")
             continue
+        tokens = tuple(filter(lambda x: x is not None, match.groups()))
+        if tokens[0] == commands.VERB:
+            raise NoAvailableTokensError  # \verb without its closing delimiter
         if tokens[0].startswith(commands.MATH) and tokens[0] not in commands.MATH_NON_FONT_COMMANDS:
             full_math = "".join(tokens)
             symbol = convert_symbol(full_math)
@@ -56,6 +60,6 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
                 yield captured.replace(" ", "")
                 continue
             if captured.startswith((commands.BEGIN, commands.END, commands.OPERATORNAME)):
-                yield "".join(captured.split(" "))
+                yield SPACE_OR_COMMENT.sub("", captured)  # \begin%c<newline>{cases} is \begin{cases}
                 continue
             yield captured
