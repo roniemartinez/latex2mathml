@@ -1,3 +1,5 @@
+from xml.etree.ElementTree import fromstring
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
@@ -380,6 +382,21 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
             r"\newenvironment{wrapper}{a +}{+ c} \begin{wrapper} b \end{wrapper}",
             id="newenvironment-multi-node",
         ),
+        pytest.param(r"\text{p < 0.05}", id="issue-662-text-less-than"),
+        pytest.param(r"\verb|a<b|", id="issue-662-verb"),
+        pytest.param(r"\href{a&b}{x}", id="issue-662-href"),
+        pytest.param(r"\text{A \& B}", id="issue-662-text-ampersand"),
+        pytest.param(r"\text{\# \$ \% \& \_ \{}", id="issue-662-text-escapes"),
+        pytest.param(r"\text{]]>}", id="issue-662-text-cdata-end"),
+        pytest.param(r"\text{a\\$b$}", id="issue-662-text-line-break"),
+        pytest.param(r"\tag{a \& b}", id="issue-662-tag"),
+        pytest.param(r"\verb|\&|", id="issue-662-verb-escape"),
+        pytest.param(r"\unicode{x263a}", id="issue-662-lowercase-reference"),
+        pytest.param(r"\colorbox{red}{A \& B}", id="issue-662-colorbox"),
+        pytest.param(r"\fcolorbox{red}{blue}{A \# B}", id="issue-662-fcolorbox"),
+        pytest.param(r"\colorbox{red}{\# \$ \% \& \_ \{ \}}", id="issue-662-colorbox-escapes"),
+        pytest.param(r"\underbar{A \& B}", id="issue-662-underbar"),
+        pytest.param(r"\underbar{\_}", id="issue-662-underbar-escape"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -399,6 +416,54 @@ def test_converter(snapshot: str, latex: str) -> None:
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "text"),
+    [
+        pytest.param(r"\text{p < 0.05}", "p\u00a0<\u00a00.05", id="less-than"),
+        pytest.param(r"\text{p > 0.05}", "p\u00a0>\u00a00.05", id="greater-than"),
+        pytest.param(r"\text{A \& B}", "A\u00a0&\u00a0B", id="ampersand"),
+        pytest.param(r"\text{]]>}", "]]>", id="cdata-end"),
+        pytest.param(r"\verb|a<b|", "a<b", id="verb"),
+        pytest.param(r"\mathbb{R} < \text{1 & 2}", "\u211d<1\u00a0&\u00a02", id="symbols-and-text"),
+    ],
+)
+def test_text_parses_back(latex: str, text: str) -> None:
+    assert "".join(fromstring(convert(latex)).itertext()) == text
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\clap",
+        r"\emph",
+        r"\fbox",
+        r"\hbox",
+        r"\llap",
+        r"\mbox",
+        r"\rlap",
+        r"\tag",
+        r"\tag*",
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+        r"\underbar",
+    ],
+)
+def test_escaped_characters_in_text(command: str) -> None:
+    # A bare % would start a comment, which hides the closing brace in LaTeX, so \% is left to the snapshot.
+    assert convert(command + r"{a \& b \# d \_}") == convert(command + "{a & b # d _}")
+
+
+def test_attribute_parses_back() -> None:
+    assert fromstring(convert(r"\href{a&b<c}{x}"))[0][0].get("href") == "a&b<c"
 
 
 @pytest.mark.parametrize(
