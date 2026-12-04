@@ -407,6 +407,11 @@ from latex2mathml.exceptions import (
         pytest.param(r"\textbf{$ $}", id="issue-661-blank-formula"),
         pytest.param(r"\mbox{a $$ b}", id="issue-661-mbox-empty-formula"),
         pytest.param(r"\hbox{a $$ b}", id="issue-661-hbox-empty-formula"),
+        pytest.param(r"\style{color:red}\textbf{a $x$ b}", id="issue-661-style-on-textbf-with-math"),
+        pytest.param(r"\style{color:red}\hbox{a $x$ b}", id="issue-661-style-on-hbox-with-math"),
+        pytest.param(r"\class{c}\mbox{a $x$}^2", id="issue-661-class-on-mbox-with-math-and-a-superscript"),
+        pytest.param(r"\style{color:red}\textbf{a b}", id="issue-661-style-on-textbf-without-math"),
+        pytest.param(r"\class{c}\hbox{a b}", id="issue-661-class-on-hbox-without-math"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -447,6 +452,34 @@ def test_math_in_text(command: str) -> None:
     pieces = "{" + command + "{a }{x}" + command + "{ b}}"
     assert convert(command + "{a $x$ b}") == convert(pieces)
     assert convert(command + "{a $x$ b}^2") == convert(pieces + "^2")
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        pytest.param(r"\style{color:red}", id="style"),
+        pytest.param(r"\class{c}", id="class"),
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        r"\text",
+        r"\textbf",
+        r"\textit",
+        r"\textmd",
+        r"\textnormal",
+        r"\textrm",
+        r"\textsf",
+        r"\texttt",
+        r"\textup",
+    ],
+)
+def test_style_and_class_on_math_in_text(command: str, attribute: str) -> None:
+    # MathJax sets \style and \class on the element that holds the text and the math, so they reach the math too.
+    pieces = "{" + command + "{a }{x}" + command + "{ b}}"
+    assert convert(attribute + command + "{a $x$ b}") == convert(attribute + pieces)
+    assert convert(attribute + command + "{a $x$ b}^2") == convert(attribute + pieces + "^2")
 
 
 @pytest.mark.parametrize(

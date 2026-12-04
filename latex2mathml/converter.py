@@ -329,12 +329,18 @@ class Converter:
             elif command in TEXT_WITH_MATH_COMMANDS:
                 pieces = list(self._separate_by_mode(node.text))
                 box = parent
-                if len(pieces) > 1 and command not in (commands.HBOX, commands.MBOX):
-                    # Text and math in one mrow, so that a script or a fraction takes them as one argument;
-                    # \hbox and \mbox have their mstyle.
-                    parent.remove(element)
-                    box = SubElement(parent, "mrow")
-                    box.append(element)
+                if len(pieces) > 1:
+                    # \style and \class go on the element that holds the text and the math, where MathJax sets them,
+                    # so that they reach the math. The text keeps the command's own attributes, its font.
+                    attributes = copy.deepcopy(commands.CONVERSION_MAP[command][1])
+                    element.attrib = dict(attributes)
+                    if command in (commands.HBOX, commands.MBOX):
+                        box.attrib.update(node.attributes or {})  # their mstyle
+                    else:
+                        # Text and math in one mrow, so that a script or a fraction takes them as one argument.
+                        parent.remove(element)
+                        box = SubElement(parent, "mrow", node.attributes or {})
+                        box.append(element)
                 mtext: Optional[Element] = element
                 for text, mode in pieces:
                     if mode == Mode.TEXT:
