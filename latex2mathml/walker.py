@@ -516,8 +516,8 @@ def _walk(
             # closes the argument, and pdflatex stops with "Argument of \g has an extra }".
             if _macros[token][1]:
                 raise NoAvailableTokensError
-            braced = chain((token, commands.CLOSING_BRACE), tokens)
-            children = tuple(_walk(braced, terminator=commands.CLOSING_BRACE, macros=_macros, depth=depth))
+            argument_tokens = chain((token, commands.CLOSING_BRACE), tokens)
+            children = tuple(_walk(argument_tokens, terminator=commands.CLOSING_BRACE, macros=_macros, depth=depth))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
                 children = children[:-1]
             node = Node(token=commands.BRACES, children=children)
@@ -528,8 +528,8 @@ def _walk(
                 # A math alphabet takes a macro whole, as if it were braced: \mathit\f{dx} is \mathit{\f}{dx}. With \f
                 # as \mathrm, that \mathrm takes the \egroup that ends \mathit's argument, as in \mathit\mathrm{dx}, and
                 # a macro with a parameter takes the \egroup as its argument.
-                braced = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
-                group.extend(_walk(braced, limit=1, macros=_macros, font_argument=font_argument))
+                argument_tokens = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
+                group.extend(_walk(argument_tokens, limit=1, macros=_macros, font_argument=font_argument))
                 break
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
