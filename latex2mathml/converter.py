@@ -223,14 +223,14 @@ class Converter:
             elif token in commands.CONVERSION_MAP or token in (commands.MOD, commands.PMOD, commands.POD):
                 self._convert_command(node, parent, _font)
             elif token in commands.LOCAL_FONTS and node.children is not None:
-                local_font = commands.LOCAL_FONTS[token]
-                if token == commands.MATHRM and id(_font) in commands.EMBOLDENING_FONT_IDS:
-                    local_font = commands.MATHRM_EMBOLDENED
+                emboldened = isinstance(_font, commands.EmboldenedFont)
+                local_font = (commands.EMBOLDENED_LOCAL_FONTS if emboldened else commands.LOCAL_FONTS)[token]
                 self._convert_group(iter(node.children), parent, local_font)
             elif token.startswith(commands.MATH) and node.children is not None:
                 self._convert_group(iter(node.children), parent, _font)
             elif token in commands.GLOBAL_FONTS.keys():
-                _font = commands.GLOBAL_FONTS.get(token)
+                emboldened = isinstance(_font, commands.EmboldenedFont)
+                _font = (commands.EMBOLDENED_GLOBAL_FONTS if emboldened else commands.GLOBAL_FONTS)[token]
             elif node.children is None:
                 self._convert_symbol(node, parent, _font)
             else:

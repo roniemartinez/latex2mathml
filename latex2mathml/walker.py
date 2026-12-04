@@ -46,7 +46,13 @@ def _walk(
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     depth: int = 0,
+    font_argument: bool = False,
+    egroup: bool = False,
 ) -> list[Node]:
+    """
+    :param font_argument: the walk reads the argument of a math alphabet (see commands.MATH_ALPHABETS).
+    :param egroup: the walk ends at the } of a math alphabet's braced argument, which TeX reads as \\egroup.
+    """
     _macros = {} if macros is None else macros
     group: list[Node] = []
     token: str
@@ -70,7 +76,7 @@ def _walk(
                 raise ExtraLeftOrMissingRightError
             node = Node(token=token, children=children, delimiter=delimiter)
         elif token == commands.OPENING_BRACE:
-            children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
+            children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros, egroup=font_argument))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
                 children = children[:-1]
             node = Node(token=commands.BRACES, children=children)
@@ -94,7 +100,8 @@ def _walk(
                 modifier = previous.token
                 try:
                     previous = group.pop()
-                    if not previous.token.startswith("\\"):  # TODO: Complete list of operators
+                    # TODO: Complete list of operators
+                    if not previous.token.startswith("\\") or previous.token in commands.MATH_ALPHABETS:
                         raise LimitsMustFollowMathOperatorError
                 except IndexError:
                     raise LimitsMustFollowMathOperatorError
@@ -181,7 +188,19 @@ def _walk(
         elif token in commands.COMMANDS_WITH_ONE_PARAMETER or (
             token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
         ):
-            children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            alphabet = token in commands.MATH_ALPHABETS
+            if font_argument and alphabet:
+                # \mathit\mathrm{d}: \mathrm is all of \mathit's argument and takes the \egroup after it.
+                children = (Node(token=commands.BRACES, children=()),)
+            else:
+                children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, font_argument=alphabet))
+            if token in commands.LOCAL_FONTS and children and children[-1].token == terminator:
+                # The font command's argument ran into the } (or the \end) that closes its group.
+                if not (egroup and alphabet and len(children) == 1):
+                    raise NoAvailableTokensError
+                # \mathbf{\mathrm}: that } is \mathbf's \egroup, which \mathrm takes as an empty argument.
+                group.extend((Node(token=token, children=(Node(token=commands.BRACES, children=()),)), *children))
+                break
             node = Node(token=token, children=children)
         elif token == commands.NOT:
             try:
@@ -259,7 +278,7 @@ def _walk(
             node = Node(token=token, text=args[-1], attributes=attributes)
         elif token == commands.COLOR:
             attributes = {"mathcolor": next(tokens)}
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros))
+            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, egroup=egroup))
             sibling = None
             if len(children) and children[-1].token == terminator:
                 children, sibling = children[:-1], children[-1]
@@ -347,7 +366,7 @@ def _walk(
             elif token in (commands.ATOP, commands.BRACE, commands.BRACK, commands.CHOOSE):
                 attributes = {"linethickness": "0"}
 
-            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros))
+            denominator = tuple(_walk(tokens, terminator=terminator, macros=_macros, egroup=egroup))
 
             sibling = None
             if len(denominator) and denominator[-1].token == terminator:
@@ -397,7 +416,7 @@ def _walk(
             else:
                 node = Node(token=token, children=(next_node, Node(token=commands.BRACES, children=())))
         elif token in commands.MATRICES:
-            children = tuple(_walk(tokens, terminator=terminator, macros=_macros))
+            children = tuple(_walk(tokens, terminator=terminator, macros=_macros, egroup=egroup))
             sibling = None
             if len(children) and children[-1].token == terminator:
                 children, sibling = children[:-1], children[-1]
@@ -482,7 +501,13 @@ def _walk(
             remaining_limit = max(0, limit - len(group)) if limit else 0
             group.extend(
                 _walk(
-                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
+                    chained,
+                    terminator=terminator,
+                    block=block,
+                    macros=_macros,
+                    depth=depth + 1,
+                    limit=remaining_limit,
+                    egroup=egroup,
                 )
             )
             break

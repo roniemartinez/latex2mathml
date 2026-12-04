@@ -3,7 +3,14 @@ import string
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    LimitsMustFollowMathOperatorError,
+    MissingEndError,
+    MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -405,6 +412,8 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathbf{\mathrm{d}x}", id="issue-686-mathbf-mathrm"),
         pytest.param(r"\boldsymbol{\mathbb{RC}}", id="issue-686-boldsymbol-mathbb"),
         pytest.param(r"\boldsymbol{\mathrm{\text{a}}}", id="issue-686-boldsymbol-mathrm-text"),
+        pytest.param(r"\boldsymbol{\mathbf{\mathrm{d}x}}", id="issue-686-boldsymbol-mathbf-mathrm"),
+        pytest.param(r"\boldsymbol{\mathbf{\mathrm{e}}^x}", id="issue-686-boldsymbol-mathbf-mathrm-superscript"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
@@ -429,6 +438,51 @@ def test_mathrm_braced_letter_in_formula(latex: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\boldsymbol{\mathbf{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-mathbf"),
+        pytest.param(r"\bm{\mathbf{\mathrm{d}}}", r"\bm{{\mathrm{d}}}", id="bm-mathbf"),
+        pytest.param(r"\pmb{\mathbf{\mathrm{d}}}", r"\pmb{{\mathrm{d}}}", id="pmb-mathbf"),
+        pytest.param(r"\boldsymbol{\bold{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-bold"),
+        pytest.param(r"\boldsymbol{{\bf \mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-bf-group"),
+        pytest.param(r"\boldsymbol{\bf\mathrm{d}}", r"\boldsymbol{\mathrm{d}}", id="boldsymbol-bf"),
+        pytest.param(r"\boldsymbol{\mathit{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-mathit"),
+        pytest.param(r"\boldsymbol{\mathrm{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-mathrm"),
+        pytest.param(r"\boldsymbol{\mathnormal{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-mathnormal"),
+        pytest.param(r"\boldsymbol{\mathbb{\mathrm{d}}}", r"\boldsymbol{{\mathrm{d}}}", id="boldsymbol-mathbb"),
+        pytest.param(r"\boldsymbol{\rm d}", r"\boldsymbol{\mathrm{d}}", id="boldsymbol-rm"),
+        pytest.param(r"\pmb{\rm d}", r"\pmb{\mathrm{d}}", id="pmb-rm"),
+    ],
+)
+def test_mathrm_inside_emboldening_font(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\mathit\mathrm{d}", r"{}d", id="mathit-mathrm"),
+        pytest.param(r"\mathbf\mathrm{d}x", r"{}dx", id="mathbf-mathrm"),
+        pytest.param(r"\mathbf\mathrm\mathrm{d}", r"{}\mathrm{d}", id="mathbf-mathrm-mathrm"),
+        pytest.param(r"\Bbb\mathrm{d}", r"{}d", id="bbb-mathrm"),
+        pytest.param(r"\mathbf{\mathrm}d", r"\mathbf{\mathrm{}}d", id="mathrm-ends-mathbf"),
+        pytest.param(r"\mathbf{x\mathrm}d", r"\mathbf{x\mathrm{}}d", id="mathrm-ends-mathbf-after-x"),
+        pytest.param(r"\bold{\mathrm}d", r"\bold{\mathrm{}}d", id="mathrm-ends-bold"),
+        pytest.param(r"\mathbf{\color{red}\mathrm}d", r"\mathbf{\color{red}\mathrm{}}d", id="mathrm-ends-color"),
+        pytest.param(r"\mathbf{x\over\mathrm}d", r"\mathbf{x\over\mathrm{}}d", id="mathrm-ends-denominator"),
+        pytest.param(r"\mathbf{\substack{a}\mathrm}d", r"\mathbf{\substack{a}\mathrm{}}d", id="mathrm-ends-substack"),
+        pytest.param(r"\def\g{\mathrm}\mathbf{x\g}d", r"\mathbf{x\mathrm{}}d", id="macro-ends-mathbf"),
+        pytest.param(r"\newcommand{\f}[1]{\mathbf{#1}}\f\mathrm{d}", r"\mathbf{\mathrm{}}d", id="macro-mathbf"),
+        pytest.param(r"\newcommand{\f}[1]{\mathsf{#1}}\f\mathrm{d}", r"\mathsf{\mathrm{}}d", id="macro-mathsf"),
+        pytest.param(r"\newcommand{\f}[1]{\mathrm{#1}}\f\mathrm{d}", r"\mathrm{\mathrm{}}d", id="macro-mathrm"),
+        pytest.param(r"\def\f#1{\mathbf{#1}}\f\mathrm{d}x", r"\mathbf{\mathrm{}}dx", id="def-mathbf"),
+    ],
+)
+def test_math_alphabet_takes_closing_egroup(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
     ("latex", "exception"),
     [
         pytest.param("f^a^b", DoubleSuperscriptsError, id="double-superscript"),
@@ -440,6 +494,18 @@ def test_mathrm_braced_letter_in_formula(latex: str, expected: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\newcommand{\f}[1]{\frac{#1}{y}}\f\mathrm{d}", NoAvailableTokensError, id="mathrm-ends-frac"),
+        pytest.param(r"\def\f#1{\sqrt{#1}}\f\mathrm{d}", NoAvailableTokensError, id="mathrm-ends-sqrt"),
+        pytest.param(r"\def\f#1{\hat{#1}}\f\mathrm{d}", NoAvailableTokensError, id="mathrm-ends-hat"),
+        pytest.param(r"\mathbf{\boldsymbol}d", NoAvailableTokensError, id="boldsymbol-ends-mathbf"),
+        pytest.param(r"{\mathrm\color{red}}x", NoAvailableTokensError, id="mathrm-takes-color-to-closing-brace"),
+        pytest.param(
+            r"\mathbf{\mathrm\color{red}}x", NoAvailableTokensError, id="mathrm-takes-color-to-closing-egroup"
+        ),
+        pytest.param(r"\def\f#1{x_{#1}}\f\mathrm{d}", MissingSuperScriptOrSubscriptError, id="mathrm-ends-subscript"),
+        pytest.param(r"\mathrm{d}\limits_x", LimitsMustFollowMathOperatorError, id="mathrm-limits"),
+        pytest.param(r"\mathrm{d}\nolimits_x", LimitsMustFollowMathOperatorError, id="mathrm-nolimits"),
+        pytest.param(r"\mathrm{d}\limits^x_y", LimitsMustFollowMathOperatorError, id="mathrm-limits-subsup"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
