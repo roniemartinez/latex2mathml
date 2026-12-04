@@ -81,12 +81,14 @@ MOVABLE_LIMIT_TEXTS = {
 }
 
 
-# Commands besides \hbox whose argument LaTeX typesets as text.
+# Commands besides \hbox whose argument LaTeX typesets as text (for \colorbox and \fcolorbox, the last argument).
 TEXT_COMMANDS = frozenset(
     (
         commands.CLAP,
+        commands.COLORBOX,
         commands.EMPH,
         commands.FBOX,
+        commands.FCOLORBOX,
         commands.LLAP,
         commands.MBOX,
         commands.RLAP,
@@ -400,6 +402,16 @@ class Converter:
                     ),
                 )
                 self._convert_group(iter([new_node]), _parent, font)
+            elif command == commands.UNDERBAR:
+                # The tokenizer reads a braced argument of \underbar as text, which LaTeX sets in a box. An argument
+                # that is one escaped character, such as \_, is left to the symbol table: bare, it would be a command.
+                children = (
+                    child
+                    if TEXT_ESCAPE_PATTERN.fullmatch(child.token)
+                    else child._replace(token=self._text(child.token))
+                    for child in node.children
+                )
+                self._convert_group(children, _parent, font)
             elif command in commands.EXTENSIBLE_ARROWS:
                 for child in node.children:
                     padded = SubElement(

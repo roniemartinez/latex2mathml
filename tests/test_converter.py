@@ -392,6 +392,11 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\tag{a \& b}", id="issue-662-tag"),
         pytest.param(r"\verb|\&|", id="issue-662-verb-escape"),
         pytest.param(r"\unicode{x263a}", id="issue-662-lowercase-reference"),
+        pytest.param(r"\colorbox{red}{A \& B}", id="issue-662-colorbox"),
+        pytest.param(r"\fcolorbox{red}{blue}{A \# B}", id="issue-662-fcolorbox"),
+        pytest.param(r"\colorbox{red}{\# \$ \% \& \_ \{ \}}", id="issue-662-colorbox-escapes"),
+        pytest.param(r"\underbar{A \& B}", id="issue-662-underbar"),
+        pytest.param(r"\underbar{\_}", id="issue-662-underbar-escape"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -449,6 +454,7 @@ def test_text_parses_back(latex: str, text: str) -> None:
         r"\textsf",
         r"\texttt",
         r"\textup",
+        r"\underbar",
     ],
 )
 def test_escaped_characters_in_text(command: str) -> None:
