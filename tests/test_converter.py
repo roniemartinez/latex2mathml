@@ -385,6 +385,7 @@ from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsErr
         pytest.param(r"\genfrac{}){0pt}{1}{a}{b}", id="issue-664-empty-left-delimiter"),
         pytest.param(r"\genfrac(){}{1}{a}{b}", id="issue-664-empty-thickness"),
         pytest.param(r"\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style"),
+        pytest.param(r"x^\genfrac(){0pt}{}{a}{b}", id="issue-664-empty-style-superscript"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -448,6 +449,109 @@ def test_genfrac_arguments(latex: str, expected: str) -> None:
 def test_genfrac_empty_style_delimiters(latex: str, display: str, size: str) -> None:
     math = convert_to_element(latex, display=display)
     assert [mo.get("minsize") for mo in math.iter("mo") if "minsize" in mo.attrib] == [size, size]
+
+
+# An unbraced \genfrac is one argument, as LuaLaTeX and XeLaTeX read it in a script: its delimiters and the fraction
+# are one child of the element that takes the argument, and get the argument's style. Each case gives the children of
+# the first element with the tag, and the delimiter sizes.
+@pytest.mark.parametrize(
+    ("latex", "display", "tag", "children", "sizes"),
+    [
+        pytest.param(r"x^\genfrac(){0pt}{}{a}{b}", "inline", "msup", ["mi", "mrow"], ["1.2em"] * 2, id="superscript"),
+        pytest.param(
+            r"x^\genfrac(){0pt}{}{a}{b}", "block", "msup", ["mi", "mrow"], ["1.2em"] * 2, id="superscript-in-block"
+        ),
+        pytest.param(r"x_\genfrac(){0pt}{}{a}{b}", "block", "msub", ["mi", "mrow"], ["1.2em"] * 2, id="subscript"),
+        pytest.param(
+            r"x_1^\genfrac(){0pt}{}{a}{b}", "block", "msubsup", ["mi", "mn", "mrow"], ["1.2em"] * 2, id="both-scripts"
+        ),
+        pytest.param(
+            r"x^\genfrac(){0pt}{}{a}{b}_1",
+            "block",
+            "msubsup",
+            ["mi", "mn", "mrow"],
+            ["1.2em"] * 2,
+            id="superscript-before-subscript",
+        ),
+        pytest.param(r"\sum_\genfrac(){0pt}{}{a}{b}", "block", "munder", ["mo", "mrow"], ["1.2em"] * 2, id="limit"),
+        pytest.param(
+            r"\sum_1^\genfrac(){0pt}{}{a}{b}", "block", "munderover", ["mo", "mn", "mrow"], ["1.2em"] * 2, id="limits"
+        ),
+        pytest.param(
+            r"\overbrace{x}^\genfrac(){0pt}{}{a}{b}", "block", "mover", ["mover", "mrow"], ["1.2em"] * 2, id="overbrace"
+        ),
+        pytest.param(
+            r"\underbrace{x}_\genfrac(){0pt}{}{a}{b}",
+            "block",
+            "munder",
+            ["munder", "mrow"],
+            ["1.2em"] * 2,
+            id="underbrace",
+        ),
+        pytest.param(
+            r"\frac{c}\genfrac(){0pt}{}{a}{b}", "block", "mfrac", ["mrow", "mrow"], ["1.2em"] * 2, id="denominator"
+        ),
+        pytest.param(
+            r"\dfrac{c}\genfrac(){0pt}{}{a}{b}",
+            "block",
+            "mfrac",
+            ["mrow", "mrow"],
+            ["1.2em"] * 2,
+            id="display-denominator",
+        ),
+        pytest.param(
+            r"\overset{x}\genfrac(){0pt}{}{a}{b}", "block", "mover", ["mrow", "mrow"], ["2.047em"] * 2, id="overset"
+        ),
+        pytest.param(
+            r"\underset{x}\genfrac(){0pt}{}{a}{b}", "block", "munder", ["mrow", "mrow"], ["2.047em"] * 2, id="underset"
+        ),
+        pytest.param(
+            r"\stackrel{x}\genfrac(){0pt}{}{a}{b}", "block", "mover", ["mrow", "mrow"], ["2.047em"] * 2, id="stackrel"
+        ),
+        pytest.param(r"\hat\genfrac(){0pt}{}{a}{b}", "block", "mover", ["mrow", "mo"], ["2.047em"] * 2, id="accent"),
+        pytest.param(
+            r"\underline\genfrac(){0pt}{}{a}{b}", "block", "munder", ["mrow", "mo"], ["2.047em"] * 2, id="underline"
+        ),
+        pytest.param(
+            r"\displaystyle x^\genfrac(){0pt}{}{a}{b}",
+            "inline",
+            "msup",
+            ["mi", "mrow"],
+            ["1.2em"] * 2,
+            id="displaystyle-superscript",
+        ),
+        pytest.param(
+            r"\textstyle x^\genfrac(){0pt}{}{a}{b}",
+            "block",
+            "msup",
+            ["mi", "mrow"],
+            ["1.2em"] * 2,
+            id="textstyle-superscript",
+        ),
+        pytest.param(
+            r"\def\g{\genfrac(){0pt}{}{a}{b}}x^\g", "block", "msup", ["mi", "mrow"], ["1.2em"] * 2, id="macro"
+        ),
+        pytest.param(
+            r"x^\genfrac(.{0pt}{}{a}{b}", "block", "msup", ["mi", "mrow"], ["1.2em"], id="left-delimiter-only"
+        ),
+        pytest.param(
+            r"x^\genfrac{}){0pt}{}{a}{b}", "block", "msup", ["mi", "mrow"], ["1.2em"], id="right-delimiter-only"
+        ),
+        pytest.param(r"x^\genfrac{}{}{0pt}{}{a}{b}", "block", "msup", ["mi", "mfrac"], [], id="no-delimiters"),
+        pytest.param(
+            r"x^\genfrac(){0pt}{1}{a}{b}", "block", "msup", ["mi", "mstyle"], ["1.2em"] * 2, id="explicit-style"
+        ),
+        pytest.param(
+            r"\sqrt\genfrac(){0pt}{}{a}{b}", "block", "msqrt", ["mo", "mfrac", "mo"], ["2.047em"] * 2, id="square-root"
+        ),
+    ],
+)
+def test_genfrac_empty_style_argument(
+    latex: str, display: str, tag: str, children: list[str], sizes: list[str]
+) -> None:
+    math = convert_to_element(latex, display=display)
+    assert [child.tag for child in next(math.iter(tag))] == children
+    assert [mo.get("minsize") for mo in math.iter("mo") if "minsize" in mo.attrib] == sizes
 
 
 @pytest.mark.parametrize(

@@ -82,6 +82,8 @@ MOVABLE_LIMIT_TEXTS = {
 
 # Elements whose children after the first are not in display style.
 SCRIPT_ELEMENTS = ("mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover")
+# Elements that take each child as one argument.
+ARGUMENT_ELEMENTS = ("mfrac", *SCRIPT_ELEMENTS)
 
 
 def _find_display_style(element: Element, target: Element, display: bool) -> Optional[bool]:
@@ -279,6 +281,15 @@ class Converter:
             parent = SubElement(parent, "mstyle", displaystyle="false", scriptlevel="0")
         elif command in (commands.MOD, commands.PMOD, commands.POD):
             SubElement(parent, "mspace", width="1em")
+        elif (
+            command == commands.GENFRAC
+            and parent.tag in ARGUMENT_ELEMENTS
+            and node.delimiter is not None
+            and (node.delimiter[0] != "." or node.delimiter[1] != ".")
+        ):
+            # An unbraced \genfrac with an empty style is one argument of a script, a fraction or an accent: its
+            # delimiters and the fraction go in one mrow, as MathJax writes them, which is set in the argument's style.
+            parent = SubElement(parent, "mrow")
 
         tag, attributes = copy.deepcopy(commands.CONVERSION_MAP[command])
 
