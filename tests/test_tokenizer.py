@@ -540,6 +540,11 @@ def test_tokenize(latex: str, expected: list) -> None:
         pytest.param("\\color{red%c\n}x", [r"\color", "red", "x"], id="color"),
         pytest.param("\\textcolor{red%c\n}{x}", [r"\textcolor", "red", "{", "x", "}"], id="textcolor"),
         pytest.param("\\emph{a%c\nb}", [r"\emph", "ab"], id="emph"),
+        pytest.param("\\text{a %c\rb}", [r"\text", "a b"], id="comment-before-a-cr"),
+        pytest.param("\\text{a %c\r   b}", [r"\text", "a b"], id="indented-after-a-cr"),
+        pytest.param("\\text{a %c\r\nb}", [r"\text", "a b"], id="comment-before-crlf"),
+        pytest.param("\\text{a %c\r\n  b}", [r"\text", "a b"], id="indented-after-crlf"),
+        pytest.param("\\color{red%c\r}x", [r"\color", "red", "x"], id="color-before-a-cr"),
     ],
 )
 def test_tokenize_comment_in_text(latex: str, expected: list) -> None:

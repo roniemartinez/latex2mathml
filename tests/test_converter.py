@@ -417,6 +417,8 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param("\\textbf{a %c\nb %d\nc}", r"\textbf{a b c}", id="two-comments"),
         pytest.param("\\color{red%c\n}x", r"\color{red}x", id="color"),
         pytest.param("\\textcolor{red%c\n}{x}", r"\textcolor{red}{x}", id="textcolor"),
+        pytest.param("\\text{a %c\rb}", r"\text{a b}", id="carriage-return"),
+        pytest.param("\\mbox{a%c\rb}", r"\mbox{ab}", id="mbox-carriage-return"),
     ],
 )
 def test_comment_in_text(latex: str, expected: str) -> None:
