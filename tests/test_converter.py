@@ -416,8 +416,6 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\skew1ab", r"\skew1{a}b", id="letter"),
         pytest.param(r"\skew1{ab}{c}x", r"\skew1{ab}c x", id="two-letters"),
         pytest.param(r"\skew3\mathbf a", r"\skew3{\mathbf}a", id="font-command"),
-        pytest.param(r"x^\skew1ab c", r"x^{\skew1ab} c", id="not-an-accent-as-argument"),
-        pytest.param(r"\skew8ab", r"\mkern0.222em a\mkern-0.222em b", id="not-an-accent-shifted-right"),
         pytest.param(r"\newcommand{\h}{\hat}\skew1\h a", r"\skew1\hat a", id="macro"),
         pytest.param(r"\def\h{\hat}\skew1\h a", r"\skew1\hat a", id="macro-def"),
         pytest.param(r"\newcommand{\h}{\hat}\skew{1}{\h}{a}", r"\skew1\hat a", id="macro-braced"),
@@ -438,6 +436,90 @@ def test_skew_arguments(latex: str, expected: str) -> None:
 def test_skew_macro_accent_in_display() -> None:
     latex = r"\def\h{\hat}\skew1\h a\sum_{i}^{n}"
     assert convert(latex, display="block") == convert(r"\skew1\hat a\sum_{i}^{n}", display="block")
+
+
+def _skew_definition(half: str, accent: str, base: str) -> str:
+    r"""What LaTeX sets for \skew{amount}{accent}{base}: {\mkern h accent{\mkern-h{base}\mkern h}\mkern-h}, h in em."""
+    return rf"{{\mkern{half}em {accent}{{\mkern-{half}em{{{base}}}\mkern{half}em}}\mkern-{half}em}}"
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\skew8ab", _skew_definition("0.222", "a", "b"), id="not-an-accent"),
+        pytest.param(r"x^\skew1ab c", rf"x^{_skew_definition('0.028', 'a', 'b')} c", id="as-an-argument"),
+        pytest.param(r"\skew1a=b", _skew_definition("0.028", "a", "=") + "b", id="relation-as-the-base"),
+        pytest.param(r"\skew1a+b", _skew_definition("0.028", "a", "+") + "b", id="binary-operator-as-the-base"),
+        pytest.param(r"\skew1\rm ab", _skew_definition("0.028", r"\rm", "a") + "b", id="font-switch"),
+        pytest.param(r"\skew1{\rm}ab", _skew_definition("0.028", r"\rm", "a") + "b", id="braced-font-switch"),
+        pytest.param(r"\skew1\bf ab", _skew_definition("0.028", r"\bf", "a") + "b", id="bold-switch"),
+        pytest.param(
+            r"\skew1\scriptstyle ab", _skew_definition("0.028", r"\scriptstyle", "a") + "b", id="style-switch"
+        ),
+        pytest.param(
+            r"\skew1\displaystyle a\frac12",
+            _skew_definition("0.028", r"\displaystyle", "a") + r"\frac12",
+            id="display-style-switch",
+        ),
+        pytest.param(r"\skew1{\hat\bar}a", _skew_definition("0.028", r"\hat\bar", "a"), id="two-accents"),
+        pytest.param(r"\skew1{\hat\hat}a", _skew_definition("0.028", r"\hat\hat", "a"), id="accent-twice"),
+        pytest.param(r"\skew1{\boldsymbol\hat}a", _skew_definition("0.028", r"\boldsymbol\hat", "a"), id="bold-accent"),
+        pytest.param(r"\skew1{a\hat}b", _skew_definition("0.028", r"a\hat", "b"), id="letter-then-accent"),
+        pytest.param(r"\skew1{\sqrt[3]}a", _skew_definition("0.028", r"\sqrt[3]", "a"), id="root-index"),
+        pytest.param(r"\skew1{x^}a", _skew_definition("0.028", "x^", "a"), id="superscript"),
+        pytest.param(r"\skew1{x_}a", _skew_definition("0.028", "x_", "a"), id="subscript"),
+        pytest.param(r"\skew1{\frac a}b", _skew_definition("0.028", r"\frac a", "b"), id="numerator"),
+        pytest.param(r"\skew1{\binom a}b", _skew_definition("0.028", r"\binom a", "b"), id="binom-top"),
+        pytest.param(r"\skew1{\overset x}a", _skew_definition("0.028", r"\overset x", "a"), id="overset"),
+        pytest.param(
+            r"\newcommand{\h}[1]{\left(#1\right)}\skew1\h a",
+            r"\newcommand{\h}[1]{\left(#1\right)}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-left-and-right",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\overset{x}{#1}}\skew1\h a",
+            r"\newcommand{\h}[1]{\overset{x}{#1}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-overset",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{#1}\skew1\h ab",
+            r"\newcommand{\h}[1]{#1}" + _skew_definition("0.028", r"\h", "a") + "b",
+            id="macro-setting-its-argument",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\hat{\bar{#1}}}\skew1\h a",
+            r"\newcommand{\h}[1]{\hat{\bar{#1}}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-two-accents",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\hat{#1x}}\skew1\h a",
+            r"\newcommand{\h}[1]{\hat{#1x}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-an-accent-over-more-than-the-base",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\hat{x{#1}z}}\skew1\h a",
+            r"\newcommand{\h}[1]{\hat{x{#1}z}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-an-accent-over-a-group-holding-the-base",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\xrightarrow[#1]{y}}\skew1\h a",
+            r"\newcommand{\h}[1]{\xrightarrow[#1]{y}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-with-the-base-under-an-arrow",
+        ),
+        pytest.param(
+            r"\newcommand{\h}[1]{\hat{\mkern-0.028em x\mkern0.028em}}\skew1\h a",
+            r"\newcommand{\h}[1]{\hat{\mkern-0.028em x\mkern0.028em}}" + _skew_definition("0.028", r"\h", "a"),
+            id="macro-dropping-the-base",
+        ),
+        pytest.param(
+            r"\skew1{\textcolor{red}}a", _skew_definition("0.028", r"\textcolor{red}", "a"), id="color-taking-the-base"
+        ),
+        pytest.param(r"\skew1{\def\y{z}}\y", r"\skew1{}z", id="definition-in-the-accent"),
+        pytest.param(r"\skew1{\newcommand{\y}{z}}\y a", r"\skew1{}za", id="newcommand-in-the-accent"),
+    ],
+)
+def test_skew_as_tex_defines_it(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
