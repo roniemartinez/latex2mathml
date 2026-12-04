@@ -131,10 +131,10 @@ def _walk(
                     modifier=previous.modifier,
                 )
             else:
-                try:
-                    children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
-                except NoAvailableTokensError:
+                following = next(tokens, None)
+                if following is None:
                     raise MissingSuperScriptOrSubscriptError
+                children = tuple(_walk(chain((following,), tokens), terminator=terminator, limit=1, macros=_macros))
                 if previous.token in (commands.OVERBRACE, commands.UNDERBRACE):
                     modifier = previous.token
                 node = Node(token=token, children=(previous, *children), modifier=modifier)
@@ -184,8 +184,12 @@ def _walk(
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children)
         elif token == commands.NOT:
-            try:
-                next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+            following = next(tokens, None)
+            if following is None:
+                node = Node(token=token)  # \not at the end of the formula
+            else:
+                operand = chain((following,), tokens)
+                next_node = tuple(_walk(operand, terminator=terminator, limit=1, macros=_macros))[0]
                 if next_node.token.startswith("\\"):
                     negated_symbol = r"\n" + next_node.token[1:]
                     symbol = convert_symbol(negated_symbol)
@@ -196,8 +200,6 @@ def _walk(
                 node = Node(token=token)
                 group.extend((node, next_node))
                 continue
-            except NoAvailableTokensError:
-                node = Node(token=token)
         elif token in commands.EXTENSIBLE_ARROWS:
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             if children[0].token == commands.OPENING_BRACKET:

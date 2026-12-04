@@ -464,6 +464,15 @@ def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> No
 
 
 @pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param("", id="alone"),
+        pytest.param(r"x\not", id="after-not"),
+        pytest.param("x^", id="superscript"),
+        pytest.param("x_", id="subscript"),
+    ],
+)
+@pytest.mark.parametrize(
     "argument",
     [
         pytest.param("{a {", id="open-group"),
@@ -500,9 +509,9 @@ def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> No
         r"\underbar",
     ],
 )
-def test_unclosed_text_argument_raises(command: str, argument: str) -> None:
+def test_unclosed_text_argument_raises(command: str, argument: str, before: str) -> None:
     with pytest.raises(NoAvailableTokensError) as error:
-        convert(command + argument)
+        convert(before + command + argument)
     assert type(error.value) is NoAvailableTokensError
 
 

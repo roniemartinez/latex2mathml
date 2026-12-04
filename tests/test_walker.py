@@ -14,6 +14,7 @@ from latex2mathml.exceptions import (
     LimitsMustFollowMathOperatorError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
     NumeratorNotFoundError,
 )
 from latex2mathml.walker import Node, walk
@@ -1723,6 +1724,22 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"x\not\text{a}",
+            [Node(token="x"), Node(token=r"\not"), Node(token=r"\text", text="a")],
+            id="issue-660-not-before-text",
+        ),
+        pytest.param(
+            r"\left(x\not\right)",
+            [
+                Node(
+                    token=r"\left",
+                    children=(Node(token="x"), Node(token=r"\not"), Node(token=r"\right", delimiter=")")),
+                    delimiter="(",
+                )
+            ],
+            id="issue-660-not-before-right",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1749,6 +1766,13 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),
         pytest.param(r"5\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator"),
         pytest.param(r"x^2'", DoubleSuperscriptsError, id="issue-392"),
+        pytest.param(r"x \not\text{a", NoAvailableTokensError, id="issue-660-not-before-unclosed-text"),
+        pytest.param(r"\def\A{\not}x\A\text{a", NoAvailableTokensError, id="issue-660-macro-not-before-unclosed-text"),
+        pytest.param(r"x\not{", NoAvailableTokensError, id="issue-660-not-before-unclosed-group"),
+        pytest.param(r"x\not\sqrt", NoAvailableTokensError, id="issue-660-not-before-sqrt-without-argument"),
+        pytest.param(r"x^\text{a", NoAvailableTokensError, id="issue-660-unclosed-text-in-superscript"),
+        pytest.param(r"x_\text{a", NoAvailableTokensError, id="issue-660-unclosed-text-in-subscript"),
+        pytest.param(r"x^{", NoAvailableTokensError, id="issue-660-unclosed-group-in-superscript"),
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
