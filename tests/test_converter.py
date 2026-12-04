@@ -448,10 +448,18 @@ def test_mathnormal(latex: str, expected: str) -> None:
     [
         pytest.param(r"\operatorname*{\Delta}", r"\operatorname{\Delta}", id="star"),
         pytest.param(r"\operatornamewithlimits{\Delta}", r"\operatorname{\Delta}", id="withlimits"),
+        pytest.param(r"\def\f{x2}\operatorname\f y", r"\operatorname{x2}y", id="macro"),
+        pytest.param(r"\def\f{x2}\operatorname*\f y", r"\operatorname*{x2}y", id="macro-after-star"),
+        pytest.param(r"\def\f{}\operatorname\f x", r"\operatorname{}x", id="empty-macro"),
     ],
 )
 def test_operatorname_argument(latex: str, expected: str) -> None:
     assert convert(latex) == convert(expected)
+
+
+def test_operatorname_macro_recursion() -> None:
+    with pytest.raises(RecursionError, match="Maximum macro expansion depth"):
+        convert(r"\def\f{\operatorname\f}\operatorname\f")
 
 
 @pytest.mark.parametrize(
@@ -493,6 +501,27 @@ def test_mathrm_inside_emboldening_font(latex: str, expected: str) -> None:
         pytest.param(r"\newcommand{\f}[1]{\mathsf{#1}}\f\mathrm{d}", r"\mathsf{\mathrm{}}d", id="macro-mathsf"),
         pytest.param(r"\newcommand{\f}[1]{\mathrm{#1}}\f\mathrm{d}", r"\mathrm{\mathrm{}}d", id="macro-mathrm"),
         pytest.param(r"\def\f#1{\mathbf{#1}}\f\mathrm{d}x", r"\mathbf{\mathrm{}}dx", id="def-mathbf"),
+        pytest.param(r"\def\f{\mathrm}\mathit\f{dx}", r"\mathit{\mathrm}{dx}", id="macro-argument"),
+        pytest.param(r"\newcommand{\f}{\mathrm}\mathit\f{dx}", r"\mathit{\mathrm}{dx}", id="newcommand-argument"),
+        pytest.param(r"\def\g{\mathrm}\def\f{\g}\mathit\f{dx}", r"\mathit{\mathrm}{dx}", id="macro-of-macro-argument"),
+        pytest.param(r"\def\f{\mathrm x}\mathit\f{dx}", r"\mathit{\mathrm x}{dx}", id="macro-argument-mathrm-x"),
+        pytest.param(r"\def\f{x\mathrm}\mathit\f{dx}", r"\mathit{x\mathrm}{dx}", id="macro-argument-x-mathrm"),
+        pytest.param(r"\def\f{ab}\mathbf\f c", r"\mathbf{ab}c", id="macro-argument-letters"),
+        pytest.param(r"\def\f{}\mathbf\f x", r"\mathbf{}x", id="macro-argument-empty"),
+        pytest.param(
+            r"\newcommand{\f}[1]{\mathbf{#1}}\mathit\f{v}", r"\mathit{\mathbf{}}{v}", id="macro-argument-takes-egroup"
+        ),
+        pytest.param(r"\def\f{\mathrm}\mathit\f", r"\mathit{\mathrm}", id="macro-argument-at-end"),
+        pytest.param(
+            r"\def\f{\mathrm}\mathbf{\mathit\f}d", r"\mathbf{\mathit{\mathrm}}d", id="macro-argument-ends-mathbf"
+        ),
+        pytest.param(r"\def\f{\mathrm}x_\mathit\f{dx}", r"x_\mathit{\mathrm}{dx}", id="macro-argument-in-subscript"),
+        pytest.param(
+            r"\def\f{\operatorname{x2}}\mathit\f y", r"\mathit{\operatorname{x2}}y", id="macro-argument-operatorname"
+        ),
+        pytest.param(r"\mathit\bm d", r"\mathit\mathrm d", id="bm-argument"),
+        pytest.param(r"\mathbf{\bm}d", r"\mathbf{\mathrm}d", id="bm-ends-mathbf"),
+        pytest.param(r"\newcommand{\f}{\bm}\mathbf\f{x}", r"\mathbf{\bm}{x}", id="macro-argument-bm"),
     ],
 )
 def test_math_alphabet_takes_closing_egroup(latex: str, expected: str) -> None:
@@ -515,6 +544,7 @@ def test_math_alphabet_takes_closing_egroup(latex: str, expected: str) -> None:
         pytest.param(r"\def\f#1{\sqrt{#1}}\f\mathrm{d}", NoAvailableTokensError, id="mathrm-ends-sqrt"),
         pytest.param(r"\def\f#1{\hat{#1}}\f\mathrm{d}", NoAvailableTokensError, id="mathrm-ends-hat"),
         pytest.param(r"\mathbf{\boldsymbol}d", NoAvailableTokensError, id="boldsymbol-ends-mathbf"),
+        pytest.param(r"\mathbf{\pmb}d", NoAvailableTokensError, id="pmb-ends-mathbf"),
         pytest.param(r"{\mathrm\color{red}}x", NoAvailableTokensError, id="mathrm-takes-color-to-closing-brace"),
         pytest.param(
             r"\mathbf{\mathrm\color{red}}x", NoAvailableTokensError, id="mathrm-takes-color-to-closing-egroup"
@@ -523,7 +553,15 @@ def test_math_alphabet_takes_closing_egroup(latex: str, expected: str) -> None:
         pytest.param(r"\mathrm{d}\limits_x", LimitsMustFollowMathOperatorError, id="mathrm-limits"),
         pytest.param(r"\mathrm{d}\nolimits_x", LimitsMustFollowMathOperatorError, id="mathrm-nolimits"),
         pytest.param(r"\mathrm{d}\limits^x_y", LimitsMustFollowMathOperatorError, id="mathrm-limits-subsup"),
+        pytest.param(r"\newcommand{\f}[1]{#1y}\mathit\f^2", NoAvailableTokensError, id="macro-argument-takes-egroup"),
+        pytest.param(
+            r"\newcommand{\f}[1]{#1y}\mathbf{x\f}d", NoAvailableTokensError, id="macro-ends-mathbf-takes-egroup"
+        ),
         pytest.param(r"{\operatorname}x", NoAvailableTokensError, id="operatorname-takes-closing-brace"),
+        pytest.param(r"\def\f{\mathrm}\operatorname\f{dx}", NoAvailableTokensError, id="operatorname-macro-mathrm"),
+        pytest.param(
+            r"\newcommand{\g}[1]{#1x}\operatorname\g{y}", NoAvailableTokensError, id="operatorname-macro-parameter"
+        ),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:

@@ -1749,6 +1749,19 @@ from latex2mathml.walker import Node, walk
             r"\mathrm\def\x{y}", [Node(token=r"\mathrm", children=())], id="issue-686-definition-as-font-argument"
         ),
         pytest.param(
+            r"\def\f{\mathrm}\mathit\f{dx}",
+            [
+                Node(
+                    token=r"\mathit",
+                    children=(
+                        Node(token="{}", children=(Node(token=r"\mathrm", children=(Node(token="{}", children=()),)),)),
+                    ),
+                ),
+                Node(token="{}", children=(Node(token="d"), Node(token="x"))),
+            ],
+            id="issue-686-macro-as-font-argument",
+        ),
+        pytest.param(
             r"{\tt \operatorname{2}}",
             [
                 Node(
@@ -1760,6 +1773,14 @@ from latex2mathml.walker import Node, walk
                 )
             ],
             id="issue-687-operatorname-as-unbraced-argument",
+        ),
+        pytest.param(
+            r"\def\f{*}\operatorname\f{x2}",
+            [
+                Node(token="{}", children=(Node(token="*"),)),
+                Node(token="{}", children=(Node(token="x"), Node(token="2"))),
+            ],
+            id="issue-687-operatorname-macro-star",
         ),
     ],
 )
@@ -1790,6 +1811,7 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"{\mathrm}d", NoAvailableTokensError, id="issue-686-math-alphabet-takes-closing-brace"),
         pytest.param(r"\frac{\mathrm}{y}d", NoAvailableTokensError, id="issue-686-math-alphabet-ends-frac-argument"),
         pytest.param(r"{\boldsymbol}d", NoAvailableTokensError, id="issue-686-font-takes-closing-brace"),
+        pytest.param(r"{\bm}d", NoAvailableTokensError, id="issue-686-bm-takes-closing-brace"),
         pytest.param(r"\mathrm{dx}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathrm"),
         pytest.param(r"\mathbf{xy}\limits_z", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathbf"),
         pytest.param(r"\Bbb{RC}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-bbb"),

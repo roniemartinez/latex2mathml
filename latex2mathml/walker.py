@@ -45,6 +45,7 @@ def _walk(
     limit: int = 0,
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
+    operator_argument: bool = False,
     depth: int = 0,
     font_argument: bool = False,
     egroup: bool = False,
@@ -189,14 +190,16 @@ def _walk(
             token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
         ):
             alphabet = token in commands.MATH_ALPHABETS
-            if font_argument and alphabet:
+            # \bm takes an alphabet's \egroup as an alphabet does: pdflatex sets \mathit\bm d and \mathbf{\bm}d as {}d.
+            takes_egroup = alphabet or token == commands.BM
+            if font_argument and takes_egroup:
                 # \mathit\mathrm{d}: \mathrm is all of \mathit's argument and takes the \egroup after it.
                 children = (Node(token=commands.BRACES, children=()),)
             else:
                 children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros, font_argument=alphabet))
             if token in commands.LOCAL_FONTS and children and children[-1].token == terminator:
                 # The font command's argument ran into the } (or the \end) that closes its group.
-                if not (egroup and alphabet and len(children) == 1):
+                if not (egroup and takes_egroup and len(children) == 1):
                     raise NoAvailableTokensError
                 # \mathbf{\mathrm}: that } is \mathbf's \egroup, which \mathrm takes as an empty argument.
                 group.extend((Node(token=token, children=(Node(token=commands.BRACES, children=()),)), *children))
@@ -338,10 +341,15 @@ def _walk(
             # The tokenizer folds \operatorname{name} into one token when the name is plain letters. Any other argument,
             # starred or not, is read here, unless \operatorname is itself another command's unbraced argument. There it
             # keeps its old reading: in {\tt \operatorname{2}} the walker reads \tt as a command with an argument, where
-            # pdflatex reads a switch, and \tt would otherwise set the whole operator in monospace.
-            argument = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+            # pdflatex reads a switch, and \tt would otherwise set the whole operator in monospace. operator_argument
+            # makes the walk take a macro whole, and depth goes on counting through \def\f{\operatorname\f}.
+            argument = tuple(
+                _walk(tokens, terminator=terminator, limit=1, macros=_macros, operator_argument=True, depth=depth)
+            )
             if token == commands.OPERATORNAME and argument == (Node(token="*"),):
-                argument = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
+                argument = tuple(
+                    _walk(tokens, terminator=terminator, limit=1, macros=_macros, operator_argument=True, depth=depth)
+                )
             if argument[-1].token == terminator:
                 raise NoAvailableTokensError
             children = _in_operator_font(argument)
@@ -503,13 +511,31 @@ def _walk(
         elif token == commands.NEWENVIRONMENT:
             _parse_newenvironment(tokens, _macros)
             continue
+        elif token in _macros and operator_argument:
+            # \operatorname takes a macro whole: \operatorname\f is \operatorname{\f}. A parameter would take the } that
+            # closes the argument, and pdflatex stops with "Argument of \g has an extra }".
+            if _macros[token][1]:
+                raise NoAvailableTokensError
+            braced = chain((token, commands.CLOSING_BRACE), tokens)
+            children = tuple(_walk(braced, terminator=commands.CLOSING_BRACE, macros=_macros, depth=depth))
+            if len(children) and children[-1].token == commands.CLOSING_BRACE:
+                children = children[:-1]
+            node = Node(token=commands.BRACES, children=children)
         elif token in _macros:
             if depth >= MAX_MACRO_DEPTH:
                 raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            if font_argument:
+                # A math alphabet takes a macro whole, as if it were braced: \mathit\f{dx} is \mathit{\f}{dx}. With \f
+                # as \mathrm, that \mathrm takes the \egroup that ends \mathit's argument, as in \mathit\mathrm{dx}, and
+                # a macro with a parameter takes the \egroup as its argument.
+                braced = chain((commands.OPENING_BRACE, token, commands.CLOSING_BRACE), tokens)
+                group.extend(_walk(braced, limit=1, macros=_macros, font_argument=font_argument))
+                break
             expanded_tokens = _expand_macro(token, tokens, _macros)
             if not expanded_tokens:
                 continue
-            chained = chain(iter(expanded_tokens), tokens)
+            expansion = iter(expanded_tokens)
+            chained = chain(expansion, tokens)
             remaining_limit = max(0, limit - len(group)) if limit else 0
             group.extend(
                 _walk(
@@ -522,6 +548,11 @@ def _walk(
                     egroup=egroup,
                 )
             )
+            if egroup and next(expansion, None) is not None:
+                # A parameter took the \egroup that ends a math alphabet's argument, and the macro goes on after it:
+                # \mathit\f^2 with \f#1 as #1y. pdflatex sets that rest inside the alphabet's atom in the default font,
+                # which these nodes cannot hold, and MathJax rejects the macro ("Missing argument for \f").
+                raise NoAvailableTokensError
             break
         else:
             node = Node(token=token)
