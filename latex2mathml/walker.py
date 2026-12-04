@@ -79,7 +79,7 @@ def _walk(
             big_argument = _read_until_close_brace(tokens) if braced else [delimiter]
             expansions = 0
             while big_argument and big_argument[0] in _macros:
-                if expansions >= MAX_MACRO_DEPTH:
+                if depth + expansions >= MAX_MACRO_DEPTH:  # the expansions that led to this \big count too
                     raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
                 following = iter(big_argument[1:])
                 try:
@@ -97,7 +97,12 @@ def _walk(
                 group.append(node)
                 node = Node(token=big_rest[0])
             elif big_rest:
-                node = Node(token=commands.BRACES, children=(node, *_walk(iter(big_rest), macros=_macros, depth=depth)))
+                # The rest is read at the depth its expansions reached, so that a \big in it that expands a macro
+                # again goes on counting from there.
+                node = Node(
+                    token=commands.BRACES,
+                    children=(node, *_walk(iter(big_rest), macros=_macros, depth=depth + expansions)),
+                )
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:

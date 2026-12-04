@@ -493,23 +493,53 @@ def test_big_braced_delimiter_counts_macro_depth() -> None:
         convert(r"\def\x{\big{(\x}}\x")
 
 
-def _big_macro_chain(length: int) -> str:
-    # \big\ma x, where \ma expands to \mb, \mb to \mc, and so on for length macros, the last to "(".
-    # TeX names are letters, so the digits of each index become letters.
+def _big_macro_chain(length: int, use: str = r"\big@ x") -> str:
+    # Macros \ma, \mb, \mc, and so on for length macros, each expanding to the next and the last to "(", then use with
+    # @ standing for \ma. TeX names are letters, so the digits of each index become letters.
     names = [r"\m" + "".join(chr(ord("a") + int(digit)) for digit in str(i)) for i in range(length)]
     definitions = "".join(rf"\def{name}{{{following}}}" for name, following in zip(names, [*names[1:], "("]))
-    return definitions + r"\big" + names[0] + " x"
+    return definitions + use.replace("@", names[0])
 
 
-def test_big_macro_delimiter_at_depth_limit() -> None:
-    assert convert(_big_macro_chain(MAX_MACRO_DEPTH)) == convert(r"\big( x")
+# The expansions that give \big its delimiter count toward the macro depth limit with those that led to the \big, and
+# the rest of the expansion is read at the depth they reached.
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH), r"\big( x", id="chain"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\o{\big@ x}\o"), r"\big( x", id="chain-in-macro"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\r{(@}\big\r x"), r"\big{((} x", id="chain-in-rest"),
+        pytest.param(
+            _big_macro_chain(MAX_MACRO_DEPTH - 2, r"\def\r{\s}\def\s{(@}\big\r x"),
+            r"\big{((} x",
+            id="chain-in-rest-of-two-expansions",
+        ),
+    ],
+)
+def test_big_macro_delimiter_at_depth_limit(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
 
 
 @pytest.mark.parametrize(
     "latex",
     [
         pytest.param(_big_macro_chain(MAX_MACRO_DEPTH + 1), id="one-past-the-limit"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH, r"\def\o{\big@ x}\o"), id="one-past-the-limit-in-macro"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH, r"\def\r{(@}\big\r x"), id="one-past-the-limit-in-rest"),
+        pytest.param(
+            _big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\r{\s}\def\s{(@}\big\r x"),
+            id="one-past-the-limit-in-rest-of-two-expansions",
+        ),
         pytest.param(r"\def\x{\x}\big\x", id="recursive"),
+        pytest.param(r"\def\x{(\big\x}\big\x", id="recursive-rest"),
+        pytest.param(r"\def\x{(\big{\x}}\big{\x}", id="recursive-rest-braced"),
+        pytest.param(r"\def\x{(\bigr\x}\bigl\x", id="recursive-rest-bigl-bigr"),
+        pytest.param(r"\def\x{(\Big\x}\Big\x", id="recursive-rest-Big"),
+        pytest.param(r"\newcommand{\x}[1]{(\big{\x{#1}}}\big{\x{a}}", id="recursive-rest-with-parameter"),
+        pytest.param(r"\def\x{(\big\y}\def\y{)\big\x}\big\x", id="mutually-recursive-rest"),
+        pytest.param(r"\def\x{\left(\big\x\right)}\x", id="recursive-rest-with-left"),
+        pytest.param(r"\def\x{(\big\x}\left(\big\x\right)", id="recursive-rest-inside-left"),
+        pytest.param(r"\def\x{(\big\x}x^{\big\x}", id="recursive-rest-in-superscript"),
     ],
 )
 def test_big_macro_delimiter_over_depth_limit(latex: str) -> None:
