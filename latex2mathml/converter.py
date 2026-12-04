@@ -255,6 +255,9 @@ class Converter:
             parent = SubElement(parent, "mstyle", displaystyle="false", scriptlevel="0")
         elif command in (commands.MOD, commands.PMOD, commands.POD):
             SubElement(parent, "mspace", width="1em")
+        elif command == commands.GENFRAC and modifier is not None:
+            style_tag, style_attributes = commands.STYLES[modifier]
+            parent = SubElement(parent, style_tag, style_attributes)
 
         tag, attributes = copy.deepcopy(commands.CONVERSION_MAP[command])
 
