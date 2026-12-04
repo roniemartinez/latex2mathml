@@ -1,7 +1,15 @@
+import html
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    InvalidDelimiterError,
+    MissingEndError,
+    NoAvailableTokensError,
+)
 
 
 @pytest.mark.parametrize(
@@ -418,10 +426,120 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\genfrac<>{0pt}{1}{a}{b}", ["&#x027E8;", "&#x027E9;"], id="genfrac-less-and-greater-than"),
         pytest.param(r"\genfrac\arrowvert\Arrowvert{0pt}{1}{a}{b}", ["&#x023D0;", "&#x02016;"], id="genfrac-arrowvert"),
         pytest.param(r"\genfrac\bracevert\bracevert{0pt}{1}{a}{b}", ["&#x023AA;", "&#x023AA;"], id="genfrac-bracevert"),
+        # MathJax's \lt and \gt, which its delimiter table maps to the angle brackets
+        pytest.param(r"\genfrac\lt\gt{0pt}{1}{a}{b}", ["&#x027E8;", "&#x027E9;"], id="genfrac-lt-and-gt"),
+        pytest.param(r"a \atopwithdelims\lt\gt b", ["&#x027E8;", "&#x027E9;"], id="atopwithdelims-lt-and-gt"),
+        pytest.param(r"a \abovewithdelims\gt\lt 1pt b", ["&#x027E9;", "&#x027E8;"], id="abovewithdelims-gt-and-lt"),
     ],
 )
 def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
     assert [mo.text for mo in convert_to_element(latex).iter("mo") if "minsize" in mo.attrib] == texts
+
+
+# Each delimiter pdflatex accepts (with amsmath and amssymb), and MathJax's \lt and \gt, gives the character of
+# MathJax's delimiter tables (BaseMappings.ts, and AmsMappings.ts for \lvert to \lrcorner).
+@pytest.mark.parametrize(
+    ("delimiter", "character"),
+    [
+        pytest.param("(", "(", id="left-parenthesis"),
+        pytest.param(")", ")", id="right-parenthesis"),
+        pytest.param("[", "[", id="left-bracket"),
+        pytest.param("]", "]", id="right-bracket"),
+        pytest.param("<", "\u27e8", id="less-than"),
+        pytest.param(">", "\u27e9", id="greater-than"),
+        pytest.param(r"\lt", "\u27e8", id="lt"),
+        pytest.param(r"\gt", "\u27e9", id="gt"),
+        pytest.param("/", "/", id="slash"),
+        pytest.param("|", "|", id="bar"),
+        pytest.param(r"\lmoustache", "\u23b0", id="lmoustache"),
+        pytest.param(r"\rmoustache", "\u23b1", id="rmoustache"),
+        pytest.param(r"\lgroup", "\u27ee", id="lgroup"),
+        pytest.param(r"\rgroup", "\u27ef", id="rgroup"),
+        pytest.param(r"\arrowvert", "\u23d0", id="arrowvert"),
+        pytest.param(r"\Arrowvert", "\u2016", id="Arrowvert"),
+        pytest.param(r"\bracevert", "\u23aa", id="bracevert"),
+        pytest.param(r"\Vert", "\u2016", id="Vert"),
+        pytest.param(r"\|", "\u2016", id="double-bar"),
+        pytest.param(r"\vert", "|", id="vert"),
+        pytest.param(r"\uparrow", "\u2191", id="uparrow"),
+        pytest.param(r"\downarrow", "\u2193", id="downarrow"),
+        pytest.param(r"\updownarrow", "\u2195", id="updownarrow"),
+        pytest.param(r"\Uparrow", "\u21d1", id="Uparrow"),
+        pytest.param(r"\Downarrow", "\u21d3", id="Downarrow"),
+        pytest.param(r"\Updownarrow", "\u21d5", id="Updownarrow"),
+        pytest.param(r"\backslash", "\\", id="backslash"),
+        pytest.param(r"\rangle", "\u27e9", id="rangle"),
+        pytest.param(r"\langle", "\u27e8", id="langle"),
+        pytest.param(r"\rbrace", "}", id="rbrace"),
+        pytest.param(r"\lbrace", "{", id="lbrace"),
+        pytest.param(r"\}", "}", id="escaped-right-brace"),
+        pytest.param(r"\{", "{", id="escaped-left-brace"),
+        pytest.param(r"\rceil", "\u2309", id="rceil"),
+        pytest.param(r"\lceil", "\u2308", id="lceil"),
+        pytest.param(r"\rfloor", "\u230b", id="rfloor"),
+        pytest.param(r"\lfloor", "\u230a", id="lfloor"),
+        pytest.param(r"\lbrack", "[", id="lbrack"),
+        pytest.param(r"\rbrack", "]", id="rbrack"),
+        pytest.param(r"\lvert", "|", id="lvert"),
+        pytest.param(r"\rvert", "|", id="rvert"),
+        pytest.param(r"\lVert", "\u2016", id="lVert"),
+        pytest.param(r"\rVert", "\u2016", id="rVert"),
+        pytest.param(r"\ulcorner", "\u231c", id="ulcorner"),
+        pytest.param(r"\urcorner", "\u231d", id="urcorner"),
+        pytest.param(r"\llcorner", "\u231e", id="llcorner"),
+        pytest.param(r"\lrcorner", "\u231f", id="lrcorner"),
+    ],
+)
+def test_fraction_delimiter_characters(delimiter: str, character: str) -> None:
+    for latex in (rf"\genfrac{delimiter}.{{0pt}}{{1}}{{a}}{{b}}", rf"a \atopwithdelims.{delimiter} b"):
+        math = convert_to_element(latex)
+        assert [html.unescape(mo.text or "") for mo in math.iter("mo") if "minsize" in mo.attrib] == [character]
+
+
+# pdflatex stops with "Missing delimiter (. inserted)" where a fraction's delimiter is not one.
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"a \atopwithdelims\vert y b", id="command-then-letter"),
+        pytest.param(r"\genfrac\langle a{0pt}{1}{a}{b}", id="genfrac-command-then-letter"),
+        pytest.param(r"a \abovewithdelims(y 1pt b", id="character-then-letter"),
+        pytest.param(r"a \atopwithdelims xy b", id="letters"),
+        pytest.param(r"\genfrac ab{0pt}{1}{x}{y}", id="genfrac-letters"),
+        pytest.param(r"a \atopwithdelims 1) b", id="digit"),
+        pytest.param(r"a \atopwithdelims+. b", id="plus"),
+        pytest.param(r"a \atopwithdelims\mid. b", id="relation"),
+        pytest.param(r"a \atopwithdelims\lparen. b", id="undefined-command"),
+        pytest.param(r"\genfrac\text{}{0pt}{1}{a}{b}", id="text"),
+        pytest.param(r"\genfrac\text{ab}{0pt}{1}{a}{b}", id="text-with-content"),
+        pytest.param(r"\genfrac\verb||{0pt}{1}{a}{b}", id="verb"),
+        pytest.param(r"a \atopwithdelims\text{} b", id="atopwithdelims-text"),
+        pytest.param(r"\text{\newcommand{\lr}{\langle\rangle}a \atopwithdelims\lr b}", id="undefined-macro"),
+        pytest.param(r"\def\y{y}a \atopwithdelims(\y b", id="macro-of-a-letter"),
+        pytest.param("\\newcommand{\\e}{}a \\atopwithdelims\\e\\", id="empty-macro-then-backslash"),
+        pytest.param(r"{a \atopwithdelims(} b", id="closing-brace"),
+        pytest.param(r"\left(a \atopwithdelims(\right)", id="right"),
+    ],
+)
+def test_fraction_delimiter_not_a_delimiter(latex: str) -> None:
+    with pytest.raises(InvalidDelimiterError):
+        convert(latex)
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"a \atopwithdelims", id="atopwithdelims"),
+        pytest.param(r"a \atopwithdelims(", id="atopwithdelims-one-delimiter"),
+        pytest.param(r"a \abovewithdelims", id="abovewithdelims"),
+        pytest.param(r"\genfrac", id="genfrac"),
+        pytest.param(r"\genfrac(", id="genfrac-one-delimiter"),
+        pytest.param(r"\newcommand{\e}{}a \atopwithdelims(\e", id="empty-macro"),
+        pytest.param(r"\newcommand{\id}[1]{#1}a \atopwithdelims\id", id="macro-without-its-argument"),
+    ],
+)
+def test_fraction_delimiter_missing(latex: str) -> None:
+    with pytest.raises(NoAvailableTokensError):
+        convert(latex)
 
 
 # pdflatex (amsmath) sets each pair in the same box.
@@ -488,6 +606,8 @@ def test_fraction_delimiters(latex: str, texts: list[str]) -> None:
             r"a \atopwithdelims\langle\rangle b",
             id="macro-with-argument",
         ),
+        pytest.param(r"a \atopwithdelims(.5 b", r"a \atopwithdelims(. 5 b", id="period-then-digit"),
+        pytest.param(r"a \atopwithdelims..5 b", r"a \atopwithdelims.. 5 b", id="periods-then-digit"),
     ],
 )
 def test_fraction_delimiters_as_pdflatex(latex: str, expected: str) -> None:

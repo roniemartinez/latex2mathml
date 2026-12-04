@@ -1470,7 +1470,7 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                                         Node(token="c"),
                                     ),
                                     attributes={"linethickness": "0"},
-                                    delimiter=r"\{\}",
+                                    delimiter=(r"\{", r"\}"),
                                 ),
                             ),
                         ),
@@ -1493,7 +1493,7 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                                 Node(token="b"),
                             ),
                             attributes={"linethickness": "1pt"},
-                            delimiter="[]",
+                            delimiter=("[", "]"),
                         ),
                     ),
                 ),
@@ -1508,7 +1508,7 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                                 Node(token="d"),
                             ),
                             attributes={"linethickness": "1.5pt"},
-                            delimiter="..",
+                            delimiter=(".", "."),
                         ),
                     ),
                 ),
@@ -1729,7 +1729,7 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                 Node(
                     token=r"\frac",
                     children=(Node(token="a"), Node(token="b")),
-                    delimiter=r"\langle\|",
+                    delimiter=(r"\langle", r"\|"),
                     attributes={"linethickness": "0"},
                 )
             ],
@@ -1741,7 +1741,7 @@ from latex2mathml.walker import MAX_MACRO_DEPTH, Node, walk
                 Node(
                     token=r"\frac",
                     children=(Node(token="a"), Node(token="b")),
-                    delimiter=r"\langle\|",
+                    delimiter=(r"\langle", r"\|"),
                     attributes={"linethickness": "0"},
                 )
             ],

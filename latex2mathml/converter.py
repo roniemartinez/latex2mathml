@@ -61,8 +61,6 @@ OPERATORS = frozenset(
 )
 MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
-# Splits a fraction's two delimiters, each a character or a command such as \langle, \| or \{.
-DELIMITER_PATTERN = re.compile(r"\\[a-zA-Z]+|\\.|.")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
     commands.ARGMIN: "arg&#x02009;min",
@@ -337,7 +335,7 @@ class Converter:
                 else:
                     element.text = node.text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
-        elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
+        elif isinstance(node.delimiter, str):
             if node.delimiter != ".":
                 symbol = convert_symbol(node.delimiter)
                 element.text = node.delimiter if symbol is None else "&#x{};".format(symbol)
@@ -418,8 +416,8 @@ class Converter:
             self._convert_and_append_command(r"\vert", parent)
         elif node.token == r"\Vmatrix":
             self._convert_and_append_command(r"\Vert", parent)
-        elif node.token in (commands.FRAC, commands.GENFRAC) and node.delimiter is not None:
-            delimiter = DELIMITER_PATTERN.findall(node.delimiter)[delimiter_index]
+        elif isinstance(node.delimiter, tuple):
+            delimiter = node.delimiter[delimiter_index]
             if delimiter != ".":
                 self._convert_and_append_command(delimiter, parent, {"minsize": size, "maxsize": size})
         elif not is_prefix and node.token == commands.SKEW and node.attributes is not None:
