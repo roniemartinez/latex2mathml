@@ -76,28 +76,28 @@ def _walk(
             # pdflatex gives the argument, a token or a group, to \left: a macro at its start is expanded, the first
             # token is the delimiter, "." if there is none, and the rest is set after it in the same box.
             braced = delimiter == commands.OPENING_BRACE
-            argument = _read_until_close_brace(tokens) if braced else [delimiter]
+            big_argument = _read_until_close_brace(tokens) if braced else [delimiter]
             expansions = 0
-            while argument and argument[0] in _macros:
+            while big_argument and big_argument[0] in _macros:
                 if expansions >= MAX_MACRO_DEPTH:
                     raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
-                following = iter(argument[1:])
+                following = iter(big_argument[1:])
                 try:
-                    expanded = _expand_macro(argument[0], following, _macros)
+                    expanded = _expand_macro(big_argument[0], following, _macros)
                 except StopIteration:  # a macro whose arguments are not in \big's
                     raise NoAvailableTokensError from None
-                argument = [*expanded, *following]
+                big_argument = [*expanded, *following]
                 expansions += 1
-            delimiter, *rest = argument or ["."]
+            delimiter, *big_rest = big_argument or ["."]
             if delimiter.startswith(".") and delimiter[1:].isdigit():  # the tokenizer reads .5 as one number
-                delimiter, rest = ".", [delimiter[1:], *rest]
+                delimiter, big_rest = ".", [delimiter[1:], *big_rest]
             node = Node(token=token, text=delimiter)
-            if rest and not braced and not expansions and (not limit or len(group) + 1 < limit):
+            if big_rest and not braced and not expansions and (not limit or len(group) + 1 < limit):
                 # pdflatex reads \big.5 as \big. 5: the digits follow the delimiter, outside its box.
                 group.append(node)
-                node = Node(token=rest[0])
-            elif rest:
-                node = Node(token=commands.BRACES, children=(node, *_walk(iter(rest), macros=_macros, depth=depth)))
+                node = Node(token=big_rest[0])
+            elif big_rest:
+                node = Node(token=commands.BRACES, children=(node, *_walk(iter(big_rest), macros=_macros, depth=depth)))
         elif token == commands.OPENING_BRACE:
             children = tuple(_walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros))
             if len(children) and children[-1].token == commands.CLOSING_BRACE:
