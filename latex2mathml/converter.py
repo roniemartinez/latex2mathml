@@ -80,6 +80,31 @@ MOVABLE_LIMIT_TEXTS = {
 }
 
 
+# Elements whose children after the first are not in display style.
+SCRIPT_ELEMENTS = ("mover", "mroot", "msub", "msubsup", "msup", "munder", "munderover")
+# Elements that take each child as one argument.
+ARGUMENT_ELEMENTS = ("mfrac", *SCRIPT_ELEMENTS)
+
+
+def _find_display_style(element: Element, target: Element, display: bool) -> Optional[bool]:
+    # Whether MathML sets the children of target, found below element, in display style; None if target is not there.
+    # display says whether element's parent sets element in display style. A displaystyle attribute sets the style of
+    # its element. An mtable and the children of an mfrac are not in display style, nor are the children after the
+    # first of an element in SCRIPT_ELEMENTS.
+    if "displaystyle" in element.attrib:
+        display = element.attrib["displaystyle"] == "true"
+    elif element.tag == "mtable":
+        display = False
+    if element is target:
+        return display
+    for index, child in enumerate(element):
+        in_display = display and element.tag != "mfrac" and not (index > 0 and element.tag in SCRIPT_ELEMENTS)
+        found = _find_display_style(child, target, in_display)
+        if found is not None:
+            return found
+    return None
+
+
 class Mode(enum.Enum):
     TEXT = enum.auto()
     MATH = enum.auto()
@@ -99,6 +124,7 @@ class Converter:
         tag = "math"
         attrib = {"xmlns": self.xmlns, "display": self.display}
         math = Element(tag, attrib) if parent is None else SubElement(parent, tag, attrib)
+        self._math = math
         row = SubElement(math, "mrow")
         self._convert_group(iter(walk(latex, self.display, macros=self.macros)), row)
         return math
@@ -255,6 +281,15 @@ class Converter:
             parent = SubElement(parent, "mstyle", displaystyle="false", scriptlevel="0")
         elif command in (commands.MOD, commands.PMOD, commands.POD):
             SubElement(parent, "mspace", width="1em")
+        elif (
+            command == commands.GENFRAC
+            and parent.tag in ARGUMENT_ELEMENTS
+            and node.delimiter is not None
+            and (node.delimiter[0] != "." or node.delimiter[1] != ".")
+        ):
+            # An unbraced \genfrac with an empty style is one argument of a script, a fraction or an accent: its
+            # delimiters and the fraction go in one mrow, as MathJax writes them, which is set in the argument's style.
+            parent = SubElement(parent, "mrow")
 
         tag, attributes = copy.deepcopy(commands.CONVERSION_MAP[command])
 
@@ -400,7 +435,12 @@ class Converter:
     def _append_delimiter_element(self, node: Node, parent: Element, is_prefix: bool) -> None:
         delimiter_index = 0 if is_prefix else 1
         size = "2.047em"
-        if parent.attrib.get("displaystyle") == "false" or node.token == commands.TBINOM:
+        if node.token == commands.GENFRAC:
+            # With an empty style, \genfrac keeps the style in force, which display mode, a script, a fraction or a
+            # table may set without an mstyle around it.
+            if not _find_display_style(self._math, parent, self.display == "block"):
+                size = "1.2em"
+        elif parent.attrib.get("displaystyle") == "false" or node.token == commands.TBINOM:
             size = "1.2em"
         if node.token in (r"\pmatrix", commands.PMOD, commands.POD):
             self._convert_and_append_command(r"\lparen" if is_prefix else r"\rparen", parent)
