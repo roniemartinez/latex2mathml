@@ -1729,14 +1729,125 @@ from latex2mathml.walker import Node, walk
             id="issue-665-array-position",
         ),
         pytest.param(
-            r"\begin{array}[t {c} a \end{array}",
-            [Node(token=r"\array", children=(), alignment="")],
-            id="issue-665-array-position-not-closed",
-        ),
-        pytest.param(
             r"\begin{array}\end{array}",
             [Node(token=r"\array", children=(), alignment="")],
             id="empty-array-environment",
+        ),
+        pytest.param(
+            r"\begin{array}[t]{c} a \over b \end{array}",
+            [
+                Node(
+                    token=r"\array",
+                    children=(Node(token=r"\frac", children=(Node(token="a"), Node(token="b"))),),
+                    alignment="c",
+                )
+            ],
+            id="over-after-the-position-and-the-column-specification",
+        ),
+        pytest.param(
+            r"\begin{array}{c} a \over b \end{array}",
+            [
+                Node(
+                    token=r"\array",
+                    children=(Node(token=r"\frac", children=(Node(token="a"), Node(token="b"))),),
+                    alignment="c",
+                )
+            ],
+            id="over-after-the-column-specification",
+        ),
+        pytest.param(
+            r"\begin{array}{c} ^2 \end{array}",
+            [
+                Node(
+                    token=r"\array",
+                    children=(Node(token="^", children=(Node(token=""), Node(token="2"))),),
+                    alignment="c",
+                )
+            ],
+            id="superscript-after-the-column-specification",
+        ),
+        pytest.param(
+            r"\begin{array}[b]{c} ' \end{array}",
+            [
+                Node(
+                    token=r"\array",
+                    children=(Node(token="^", children=(Node(token=""), Node(token=r"\prime"))),),
+                    alignment="c",
+                )
+            ],
+            id="prime-after-the-position-and-the-column-specification",
+        ),
+        pytest.param(
+            r"\begin{matrix*}[r] a \over b \end{matrix*}",
+            [
+                Node(
+                    token=r"\matrix*",
+                    children=(Node(token=r"\frac", children=(Node(token="a"), Node(token="b"))),),
+                    alignment="r",
+                )
+            ],
+            id="over-after-the-alignment-option",
+        ),
+        pytest.param(
+            r"\begin{matrix*}[r] ^2 \end{matrix*}",
+            [
+                Node(
+                    token=r"\matrix*",
+                    children=(Node(token="^", children=(Node(token=""), Node(token="2"))),),
+                    alignment="r",
+                )
+            ],
+            id="superscript-after-the-alignment-option",
+        ),
+        pytest.param(
+            r"\begin{array}[{]}]{c} a \end{array}",
+            [Node(token=r"\array", children=(Node(token="a"),), alignment="c")],
+            id="issue-665-array-position-with-a-bracket-in-braces",
+        ),
+        pytest.param(
+            r"\begin{matrix} {x+c} \over b \end{matrix}",
+            [
+                Node(
+                    token=r"\matrix",
+                    children=(
+                        Node(
+                            token=r"\frac",
+                            children=(
+                                Node(token="{}", children=(Node(token="x"), Node(token="+"), Node(token="c"))),
+                                Node(token="b"),
+                            ),
+                        ),
+                    ),
+                    alignment="",
+                )
+            ],
+            id="over-after-a-group-that-is-not-a-column-specification",
+        ),
+        pytest.param(
+            r"\begin{matrix} {l} x \end{matrix}",
+            [
+                Node(
+                    token=r"\matrix",
+                    children=(Node(token="{}", children=(Node(token="l"),)), Node(token="x")),
+                    alignment="",
+                )
+            ],
+            id="matrix-has-no-column-specification",
+        ),
+        pytest.param(
+            r"\begin{array}{@{}c@{}} a \end{array}",
+            [Node(token=r"\array", children=(Node(token="a"),), alignment="c")],
+            id="column-specification-with-other-column-types",
+        ),
+        pytest.param(
+            r"\def\x{cc} \begin{array}{\x} a & b \end{array}",
+            [Node(token=r"\array", children=(Node(token="a"), Node(token="&"), Node(token="b")), alignment="cc")],
+            id="column-specification-from-a-macro",
+        ),
+        pytest.param(
+            r"\begin{subarray}{c} a \end{subarray}",
+            [Node(token=r"\subarray", children=(Node(token="a"),), alignment="c")],
+            id="subarray-column-specification",
         ),
     ],
 )
@@ -1759,6 +1870,13 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"\genfrac(){1pt}4ab", InvalidStyleForGenfracError, id="invalid-style-for-genfrac"),
         pytest.param(r"\begin{array}\end{array1}", MissingEndError, id="missing-end"),
         pytest.param(r"\begin{matrix*}[xxx]\end{matrix*}", InvalidAlignmentError, id="invalid-alignment"),
+        pytest.param(
+            r"\begin{array}[t {c} a \end{array}", InvalidAlignmentError, id="issue-665-array-position-not-closed"
+        ),
+        pytest.param(r"\begin{matrix*}[r \end{matrix*}", InvalidAlignmentError, id="alignment-not-closed"),
+        pytest.param(r"\begin{matrix*}[\def\x{r}", InvalidAlignmentError, id="alignment-not-closed-after-a-definition"),
+        pytest.param(r"\begin{array}[t]{c}", MissingEndError, id="missing-end-after-the-options"),
+        pytest.param(r"\begin{array}", MissingEndError, id="missing-end-after-begin"),
         pytest.param(r"\skew{}\hat b", InvalidWidthError, id="invalid-width"),
         pytest.param(r"\skew{X}\hat b", InvalidWidthError, id="invalid-width-not-number"),
         pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),
