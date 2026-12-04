@@ -59,8 +59,19 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
-MATH_MODE_PATTERN = re.compile(r"\\.|[${}]|[^\\${}]+", re.DOTALL)
-TEXT_PATTERN = re.compile(r"(?P<command>\\[a-zA-Z]+)|\\.?|(?P<brace>[{}])|[^\\{}]+", re.DOTALL)
+# A comment is one piece, so a $ or a brace in it, which TeX never reads, neither starts nor ends math.
+MATH_MODE_PATTERN = re.compile(r"\\.|%[^\r\n]*|[${}]|[^\\${}%]+", re.DOTALL)
+# A line end and the next line's leading blanks, which TeX skips.
+LINE_END = r"(?:\r\n?|\n)[ \t]*"
+# What TeX skips after a command name, before its star and before its argument: spaces and tabs, at most one line end
+# of their own, since an empty line is \par, and then comments, each with its line end.
+SKIPPED = rf"[ \t]*(?:{LINE_END})?(?:%[^\r\n]*{LINE_END})*"
+# TeX drops a comment with its line end and the next line's leading blanks.
+TEXT_PATTERN = re.compile(
+    rf"(?P<command>\\[a-zA-Z]+(?:{SKIPPED}\*)?{SKIPPED})|\\.?|(?P<comment>%[^\r\n]*(?:{LINE_END})?)"
+    r"|(?P<brace>[{}])|[^\\{}%]+",
+    re.DOTALL,
+)
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
     commands.ARGMAX: "arg&#x02009;max",
@@ -619,9 +630,11 @@ class Converter:
     @staticmethod
     def _text(text: str, groups: list[bool]) -> str:
         r"""
-        Drops the braces that only group, as LaTeX prints neither. The braces of a group that follows a command name,
-        or another such group, with nothing between are kept, since they delimit the command's arguments: the text
-        shows \textbf{a} as it is written, not as \textbfa. Escaped braces (\{ and \}) are kept.
+        Drops the braces that only group, as LaTeX prints neither. The braces of a group that follows a command name
+        (with its star, if it has one), or another such group, with nothing between are kept, since they delimit the
+        command's arguments: the text shows \textbf{a} as it is written, not as \textbfa. What TeX skips there is not
+        between: the blanks after the name or its star, and a comment. Escaped braces (\{ and \}) are kept, and so is a
+        comment, as written, without its braces counting.
 
         groups holds, for each group open before text starts, whether its braces are kept. A text command's argument
         starts with none open; the pieces of text around the formulas in \hbox's argument share one list.
@@ -639,13 +652,15 @@ class Converter:
                 keep = True
             if keep:
                 pieces.append(match.group())
-            argument_may_follow = keep and (match.group("command") is not None or match.group("brace") == "}")
+            if match.group("comment") is None:
+                argument_may_follow = keep and (match.group("command") is not None or match.group("brace") == "}")
         return "".join(pieces)
 
     @staticmethod
     def _separate_by_mode(text: str) -> Iterator[tuple[str, Mode]]:
         # A $ inside braces in the math does not end it: it belongs to a text command there, as in $\text{$x$}$.
-        # MathJax counts the braces in the math the same way (ParseUtil.internalMath).
+        # MathJax counts the braces in the math the same way (ParseUtil.internalMath). A comment is passed through
+        # whole: TeX drops it, so its $ and braces count for nothing.
         string = ""
         is_math_mode = False
         depth = 0

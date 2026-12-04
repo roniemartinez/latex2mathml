@@ -405,6 +405,21 @@ from latex2mathml.exceptions import (
         pytest.param(r"\text{\textbf{{a}b}}", id="issue-660-group-in-a-command-argument"),
         pytest.param(r"\text{\begin{tabular}{c}a\end{tabular}}", id="issue-660-environment-in-text"),
         pytest.param(r"\hbox{\textbf{$x$}}", id="issue-660-command-around-math-in-hbox"),
+        pytest.param(r"\text{\tag*{a}}", id="issue-660-starred-command-in-text"),
+        pytest.param(r"\text{\textbf {a}}", id="issue-660-space-before-a-command-argument"),
+        pytest.param(r"\text{\section* {a}}", id="issue-660-space-before-a-starred-command-argument"),
+        pytest.param("\\text{\\section\t*\n {a}}", id="issue-660-blanks-around-a-star"),
+        pytest.param("\\text{\\section%c\n*{a}}", id="issue-660-comment-before-a-star"),
+        pytest.param("\\text{\\section%c\n\t%d\n*%e\n {a}}", id="issue-660-comments-around-a-star"),
+        pytest.param(r"\hbox{\section*{$x$}}", id="issue-660-starred-command-around-math-in-hbox"),
+        pytest.param(r"\underbar{\section*{a}}", id="issue-660-starred-command-in-underbar"),
+        pytest.param("\\text{\\textbf{a % {\n b}}", id="issue-660-brace-in-a-comment-in-text"),
+        pytest.param("\\text{{a % }\n b}}", id="issue-660-closing-brace-in-a-comment-in-text"),
+        pytest.param("\\text{\\textbf%c\n{a}}", id="issue-660-comment-before-a-command-argument"),
+        pytest.param("\\text{\\textcolor{red}%c\n  {a}}", id="issue-660-comment-between-command-arguments"),
+        pytest.param("\\hbox{{a % }\n $x$ b}}", id="issue-660-brace-in-a-comment-around-math-in-hbox"),
+        pytest.param("\\hbox{a % $\n b}", id="issue-660-dollar-in-a-comment-in-hbox"),
+        pytest.param("\\hbox{$\\text{a % }$\n}$ b}", id="issue-660-dollar-in-a-comment-in-text-in-math-in-hbox"),
     ],
 )
 def test_converter(snapshot: str, latex: str) -> None:
@@ -433,6 +448,14 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"{\\{a}}", r"{\\a}", id="group-after-backslash-pair"),
         pytest.param("{{a}{b}}", "{ab}", id="group-after-group"),
         pytest.param("{a {b $x$} c}", "{a b $x$ c}", id="group-around-math"),
+        pytest.param(r"{\tag**{a}}", r"{\tag**a}", id="group-after-a-second-star"),
+        pytest.param("{*{a}}", "{*a}", id="group-after-a-star"),
+        pytest.param(r"{\*{a}}", r"{\*a}", id="group-after-a-control-symbol"),
+        pytest.param(r"{\textbf{a} {b}}", r"{\textbf{a} b}", id="group-after-an-argument-and-a-space"),
+        pytest.param("{a %c\n{b}}", "{a %c\nb}", id="group-after-a-comment"),
+        pytest.param("{\\textbf\n\n{a}}", "{\\textbf\n\na}", id="group-after-an-empty-line"),
+        pytest.param("{\\textbf%c\n\n{a}}", "{\\textbf%c\n\na}", id="group-after-a-comment-and-an-empty-line"),
+        pytest.param("{\\textbf%c\n\n*{a}}", "{\\textbf%c\n\n*a}", id="group-after-an-empty-line-and-a-star"),
     ],
 )
 @pytest.mark.parametrize(
@@ -461,6 +484,38 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
 )
 def test_braces_in_text_only_group(command: str, grouped: str, plain: str) -> None:
     assert convert(command + grouped) == convert(command + plain)
+
+
+@pytest.mark.parametrize(
+    ("commented", "plain"),
+    [
+        pytest.param("\\hbox{$x % {\n + y$ z}", r"\hbox{$x + y$ z}", id="opening-brace"),
+        pytest.param("\\hbox{$x % }\n + y$ z}", r"\hbox{$x + y$ z}", id="closing-brace"),
+        pytest.param("\\hbox{$x % $\n + y$ z}", r"\hbox{$x + y$ z}", id="dollar"),
+        pytest.param("\\hbox{$x^{a % }$\n}$ b}", r"\hbox{$x^{a}$ b}", id="dollar-in-a-group"),
+    ],
+)
+def test_comment_in_math_in_hbox(commented: str, plain: str) -> None:
+    assert convert(commented) == convert(plain)
+
+
+@pytest.mark.parametrize("ending", [pytest.param("\r", id="cr"), pytest.param("\r\n", id="crlf")])
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param("\\text{\\textbf{a % {\n b}}", id="brace-in-a-comment"),
+        pytest.param("\\text{{a % }\n b}}", id="closing-brace-in-a-comment"),
+        pytest.param("\\text{\\textbf%c\n{a}}", id="comment-before-an-argument"),
+        pytest.param("\\text{\\textbf%c\n\n{a}}", id="comment-and-an-empty-line-before-a-group"),
+        pytest.param("\\text{\\textbf %c\n  {a}}", id="space-and-comment-before-an-argument"),
+        pytest.param("\\text{\\section*\n  {a}}", id="line-end-before-an-argument"),
+        pytest.param("\\text{\\section%c\n\t%d\n*%e\n {a}}", id="comments-around-a-star"),
+        pytest.param("\\hbox{a % $\n b}", id="dollar-in-a-comment-in-hbox"),
+        pytest.param("\\hbox{a % b\n$x$ c}", id="math-after-a-comment-in-hbox"),
+    ],
+)
+def test_line_end_in_text_may_be_cr_or_crlf(latex: str, ending: str) -> None:
+    assert convert(latex.replace("\n", ending)) == convert(latex).replace("\n", ending)
 
 
 @pytest.mark.parametrize(
