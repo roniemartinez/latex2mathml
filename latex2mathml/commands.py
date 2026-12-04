@@ -509,6 +509,61 @@ COMMANDS_WITH_TWO_PARAMETERS = (
     UNDERSET,
 )
 
+# The tokens pdflatex takes as a delimiter, with amsmath and amssymb, and MathJax's \lt and \gt. Others stop it with
+# "Missing delimiter (. inserted)".
+TEX_DELIMITERS = frozenset(
+    (
+        "(",
+        ")",
+        ".",
+        "/",
+        "<",
+        ">",
+        "[",
+        "]",
+        "|",
+        r"\{",
+        r"\|",
+        r"\}",
+        r"\Arrowvert",
+        r"\Downarrow",
+        r"\Uparrow",
+        r"\Updownarrow",
+        r"\Vert",
+        r"\arrowvert",
+        r"\backslash",
+        r"\bracevert",
+        r"\downarrow",
+        r"\gt",
+        r"\langle",
+        r"\lbrace",
+        r"\lbrack",
+        r"\lceil",
+        r"\lfloor",
+        r"\lgroup",
+        r"\llcorner",
+        r"\lmoustache",
+        r"\lrcorner",
+        r"\lt",
+        r"\lvert",
+        r"\lVert",
+        r"\rangle",
+        r"\rbrace",
+        r"\rbrack",
+        r"\rceil",
+        r"\rfloor",
+        r"\rgroup",
+        r"\rmoustache",
+        r"\rvert",
+        r"\rVert",
+        r"\ulcorner",
+        r"\uparrow",
+        r"\updownarrow",
+        r"\urcorner",
+        r"\vert",
+    )
+)
+
 BIG: dict[str, tuple[str, dict]] = {
     # command: (mathml_equivalent, attributes)
     r"\Bigg": ("mo", {"minsize": "2.470em", "maxsize": "2.470em"}),
@@ -521,6 +576,19 @@ BIG_OPEN_CLOSE = {
     command + postfix: (tag, {"stretchy": "true", "fence": "true", **attrib})
     for command, (tag, attrib) in BIG.items()
     for postfix in "lmr"
+}
+
+# Delimiters the symbol table gives another character or none: as delimiters, TeX draws < and > as angle brackets,
+# and \arrowvert, \Arrowvert and \bracevert from glyphs of their own. MathJax's \lt and \gt are < and >, and its
+# delimiter table draws them as angle brackets too. The code points are MathJax's.
+DELIMITERS: dict[str, str] = {
+    "<": "027E8",
+    ">": "027E9",
+    r"\lt": "027E8",
+    r"\gt": "027E9",
+    r"\arrowvert": "023D0",
+    r"\Arrowvert": "02016",
+    r"\bracevert": "023AA",
 }
 
 MSTYLE_SIZES: dict[str, tuple[str, dict]] = {
