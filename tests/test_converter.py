@@ -4,8 +4,11 @@ from latex2mathml.converter import Converter, convert, convert_to_element
 from latex2mathml.exceptions import (
     DoubleSubscriptsError,
     DoubleSuperscriptsError,
+    InvalidStyleForGenfracError,
+    InvalidWidthError,
     LimitsMustFollowMathOperatorError,
     MissingEndError,
+    NoAvailableTokensError,
 )
 
 
@@ -423,6 +426,76 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
         pytest.param(r"\def\A{\A} x^\A", RecursionError, id="issue-678-recursion-in-superscript"),
         pytest.param(r"\def\A{\A} \frac\A b", RecursionError, id="issue-678-recursion-in-frac"),
         pytest.param(r"\def\A{ab}\mathop\A\limits^2", LimitsMustFollowMathOperatorError, id="issue-678-mathop-limits"),
+        # A macro read whole is walked on its own, so a command at its end has nothing to read: pdflatex rejects the
+        # first four. pdflatex accepts the next two and sets them as \frac{}xy and \mathbf{}xy; MathJax rejects them
+        # ("Missing argument for \B").
+        pytest.param(r"\def\A{\mbox}\frac\A{x}y", NoAvailableTokensError, id="issue-678-text-command-at-end-of-macro"),
+        pytest.param(r"\def\A{\big}\frac\A(x", NoAvailableTokensError, id="issue-678-big-at-end-of-macro"),
+        pytest.param(r"\def\A{\text}\hat\A{x}", NoAvailableTokensError, id="issue-678-text-at-end-of-macro"),
+        pytest.param(r"\def\A{\hat}\frac\A ab", NoAvailableTokensError, id="issue-678-accent-at-end-of-macro"),
+        pytest.param(
+            r"\def\B#1{#1}\def\C{\B}\frac\C xy", NoAvailableTokensError, id="issue-678-macro-argument-at-end-of-macro"
+        ),
+        pytest.param(
+            r"\newcommand{\B}[2]{#1#2}\newcommand{\C}{\B}\mathbf\C xy",
+            NoAvailableTokensError,
+            id="issue-678-macro-arguments-at-end-of-macro",
+        ),
+        pytest.param(r"\def\A{\text}x\not\A", NoAvailableTokensError, id="issue-678-not-text-macro"),
+        pytest.param(r"\def\A{\left}\frac\A(x\right)y", NoAvailableTokensError, id="issue-678-left-at-end-of-macro"),
+        pytest.param(r"\def\A{\left(x\right}\frac\A)y", NoAvailableTokensError, id="issue-678-right-at-end-of-macro"),
+        pytest.param(
+            r"\def\A{\textcolor}\frac\A{red}xy", NoAvailableTokensError, id="issue-678-textcolor-at-end-of-macro"
+        ),
+        pytest.param(r"\def\A{\color}\frac\A{red}y", NoAvailableTokensError, id="issue-678-color-at-end-of-macro"),
+        pytest.param(r"\def\A{\class}\frac\A{c}xy", NoAvailableTokensError, id="issue-678-class-at-end-of-macro"),
+        pytest.param(r"\def\A{\href}\frac\A{h}xy", NoAvailableTokensError, id="issue-678-href-at-end-of-macro"),
+        pytest.param(
+            r"\def\A{a\abovewithdelims}\frac\A()1pt b",
+            NoAvailableTokensError,
+            id="issue-678-abovewithdelims-at-end-of-macro",
+        ),
+        pytest.param(
+            r"\def\A{a\atopwithdelims}\frac\A()b", NoAvailableTokensError, id="issue-678-atopwithdelims-at-end-of-macro"
+        ),
+        pytest.param(
+            r"\def\A{\genfrac}\frac\A(){0pt}{1}ab",
+            NoAvailableTokensError,
+            id="issue-678-genfrac-delimiters-at-end-of-macro",
+        ),
+        pytest.param(r"\def\A{\def}\frac\A\x{y}z", NoAvailableTokensError, id="issue-678-def-at-end-of-macro"),
+        pytest.param(r"\def\A{\newcommand}\frac\A{\x}{y}z", NoAvailableTokensError, id="issue-678-newcommand-name"),
+        pytest.param(r"\def\A{\newcommand{\x}}\frac\A{y}z", NoAvailableTokensError, id="issue-678-newcommand-body"),
+        pytest.param(
+            r"\def\A{\newcommand{\x}[1]}\frac\A{y}z", NoAvailableTokensError, id="issue-678-newcommand-body-after-count"
+        ),
+        pytest.param(
+            r"\def\A{\newcommand{\x}[1][a]}\frac\A{y}z",
+            NoAvailableTokensError,
+            id="issue-678-newcommand-body-after-default",
+        ),
+        pytest.param(
+            r"\def\A{}\mathchoice\A{a}{b}{c}", NoAvailableTokensError, id="issue-678-mathchoice-three-choices"
+        ),
+        # an empty macro read in place at the end leaves nothing to read; pdflatex rejects each
+        pytest.param(r"\def\A{}\sqrt\A", NoAvailableTokensError, id="issue-678-sqrt-empty-macro-at-end"),
+        pytest.param(r"\def\A{}x\kern\A", NoAvailableTokensError, id="issue-678-kern-empty-macro-at-end"),
+        pytest.param(r"\def\A{}a\above\A", NoAvailableTokensError, id="issue-678-above-empty-macro-at-end"),
+        pytest.param(
+            r"\def\A{\sideset{a}}\frac\A{b}{c}", NoAvailableTokensError, id="issue-678-sideset-at-end-of-macro"
+        ),
+        pytest.param(r"\def\A{\skew1}\frac\A{\hat a}{b}", NoAvailableTokensError, id="issue-678-skew-at-end-of-macro"),
+        pytest.param(
+            r"\def\A{\genfrac(){0pt}}\frac\A{1}{a}{b}", NoAvailableTokensError, id="issue-678-genfrac-at-end-of-macro"
+        ),
+        # pdflatex rejects these: "Missing number, treated as zero"
+        pytest.param(r"\def\A{}\hspace\A{1em}", InvalidWidthError, id="issue-678-empty-macro-as-hspace"),
+        pytest.param(r"\def\A{}\rule{1em}\A x", InvalidWidthError, id="issue-678-empty-macro-as-rule-height"),
+        pytest.param(r"\def\A{}\genfrac()\A{1}ab", InvalidWidthError, id="issue-678-empty-macro-as-genfrac-thickness"),
+        # pdflatex accepts this, as it does \genfrac(){0pt}{}ab; latex2mathml does not read an empty style yet (#664)
+        pytest.param(
+            r"\def\A{}\genfrac(){0pt}\A ab", InvalidStyleForGenfracError, id="issue-678-empty-macro-as-genfrac-style"
+        ),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
@@ -502,6 +575,8 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
         pytest.param(r"\def\A{abc}\frac\A d", r"\frac{abc}d", "inline", id="issue-678-frac-three-letters"),
         pytest.param(r"\def\A{ab}\frac\A c", r"\frac{ab}c", "inline", id="issue-678-frac"),
         pytest.param(r"\def\A{ab}\hat\A", r"\hat{ab}", "inline", id="issue-678-hat"),
+        # pdflatex reads \widehat and \widetilde in place with amsmath alone, as here; with amssymb or amsfonts loaded
+        # it takes the macro whole, \widehat{ab}.
         pytest.param(r"\def\A{ab}\widehat\A", r"\widehat ab", "inline", id="issue-678-widehat"),
         pytest.param(r"\def\A{ab}\widetilde\A", r"\widetilde ab", "inline", id="issue-678-widetilde"),
         pytest.param(r"\def\A{a}\frac\A c", r"\frac a c", "inline", id="issue-678-one-token"),
@@ -535,6 +610,54 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
         pytest.param(r"\def\A{}x\A", "x", "inline", id="issue-678-empty-at-end"),
         pytest.param(r"\def\A{\in b}x\not\A", r"x\not\in b", "inline", id="issue-678-not-in"),
         pytest.param(r"\def\A{=b}x\not\A", r"x\not=b", "inline", id="issue-678-not-equals"),
+        # TeX's primitives expand a macro and read on: \kern, \hskip, \mkern, \mskip, \above, \raise, \lower and
+        # \mathchoice
+        pytest.param(r"\def\A{}x\hskip\A 1em y", r"x\hskip1em y", "inline", id="issue-678-empty-macro-before-hskip"),
+        pytest.param(r"\def\A{}x\kern\A 1em y", r"x\kern1em y", "inline", id="issue-678-empty-macro-before-kern"),
+        pytest.param(r"\def\A{}x\mkern\A 3mu y", r"x\mkern3mu y", "inline", id="issue-678-empty-macro-before-mkern"),
+        pytest.param(r"\def\A{}x\mskip\A 3mu y", r"x\mskip3mu y", "inline", id="issue-678-empty-macro-before-mskip"),
+        pytest.param(r"\def\A{}a\above\A 1pt b", r"a\above1pt b", "inline", id="issue-678-empty-macro-before-above"),
+        pytest.param(
+            r"\def\A{}a\abovewithdelims()\A 1pt b",
+            r"a\abovewithdelims()1pt b",
+            "inline",
+            id="issue-678-empty-macro-before-abovewithdelims",
+        ),
+        pytest.param(
+            r"\def\A{}\raise\A 1pt\hbox{x}", r"\raise1pt\hbox{x}", "inline", id="issue-678-empty-macro-before-raise"
+        ),
+        pytest.param(
+            r"\def\A{}\lower\A 1pt\hbox{x}", r"\lower1pt\hbox{x}", "inline", id="issue-678-empty-macro-before-lower"
+        ),
+        pytest.param(r"\def\A{1em x}\kern\A y", r"\kern1em xy", "inline", id="issue-678-kern-keeps-rest"),
+        pytest.param(r"\def\A{1em x}\hskip\A y", r"\hskip1em xy", "inline", id="issue-678-hskip-keeps-rest"),
+        pytest.param(r"\def\A{3mu x}\mkern\A y", r"\mkern3mu xy", "inline", id="issue-678-mkern-keeps-rest"),
+        pytest.param(r"\def\A{3mu x}\mskip\A y", r"\mskip3mu xy", "inline", id="issue-678-mskip-keeps-rest"),
+        pytest.param(r"\def\A{1pt x}a\above\A b", r"a\above1pt xb", "inline", id="issue-678-above-keeps-rest"),
+        pytest.param(
+            r"\def\A{1pt x}a\abovewithdelims()\A b",
+            r"a\abovewithdelims()1pt xb",
+            "inline",
+            id="issue-678-abovewithdelims-keeps-rest",
+        ),
+        pytest.param(
+            r"\def\A{}\mathchoice\A{a}{b}{c}{d}", r"\mathchoice{a}{b}{c}{d}", "inline", id="issue-678-empty-mathchoice"
+        ),
+        pytest.param(
+            r"\def\A{}\mathchoice\A{a}{b}{c}{d}",
+            r"\mathchoice{a}{b}{c}{d}",
+            "block",
+            id="issue-678-empty-mathchoice-block",
+        ),
+        pytest.param(
+            r"\def\A{{a}{b}}\mathchoice\A{c}{d}",
+            r"\mathchoice{a}{b}{c}{d}",
+            "inline",
+            id="issue-678-mathchoice-two-choices",
+        ),
+        pytest.param(r"\def\A{ab}\underbar\A c", r"\underbar{ab}c", "inline", id="issue-678-underbar"),
+        pytest.param(r"\def\A{}x\not\A", r"x\not", "inline", id="issue-678-not-empty-macro-at-end"),
+        pytest.param(r"\def\A{\hbox{x}y}\raise1pt\A", r"\raise1pt\hbox{x}y", "inline", id="issue-678-raise-box-macro"),
     ],
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
@@ -558,6 +681,50 @@ def test_macro_depth_in_frac_argument(count: int, raises: bool) -> None:
             convert(latex)
     else:
         assert convert(latex) == convert(r"\frac x b")
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(r"\def\A{a\mathrel\A}\A", id="mathrel"),
+        pytest.param(r"\def\B{1\sqrt\B}\B", id="sqrt"),
+        pytest.param(r"\def\A{a\not\A}\A", id="not"),
+        pytest.param(r"\def\A{a\widehat\A}\A", id="widehat"),
+        pytest.param(r"\def\A{a\kern\A}\A", id="kern"),
+        pytest.param(r"\def\A{a\mathchoice\A}\A", id="mathchoice"),
+    ],
+)
+def test_macro_recursion_through_an_argument_read_in_place(latex: str) -> None:
+    # The rest of each expansion is read after the argument, by the walk the macro is in: its tokens keep the depth
+    # of the expansion that made them. pdflatex stops with "TeX capacity exceeded".
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(100\) exceeded$"):
+        convert(latex)
+
+
+def test_macro_used_more_times_than_the_depth_limit() -> None:
+    assert convert(r"\def\a{x}" + r"\a" * 101) == convert("x" * 101)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("@@", id="in-place"),
+        pytest.param("{@}{@}", id="in-groups"),
+        pytest.param(r"\frac@@", id="read-whole"),
+    ],
+)
+def test_macro_doubling(body: str) -> None:
+    # \b uses \a twice, \c uses \b twice, and so on: \k expands 2047 times
+    names = [rf"\{letter}" for letter in "abcdefghijk"]
+    definitions = "".join(rf"\def{name}{{{body.replace('@', inner)}}}" for inner, name in zip(names, names[1:]))
+    with pytest.raises(RecursionError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"):
+        convert(r"\def\a{x}" + definitions + names[-1])
+
+
+def test_macro_expansion_limit() -> None:
+    assert convert(r"\def\a{x}" + r"\a" * 1000) == convert("x" * 1000)
+    with pytest.raises(RecursionError, match=r"^Maximum number of macro expansions \(1000\) exceeded$"):
+        convert(r"\def\a{x}" + r"\a" * 1001)
 
 
 def test_align_vs_align_star() -> None:
