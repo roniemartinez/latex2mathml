@@ -357,6 +357,26 @@ MATH_NON_FONT_COMMANDS = (
     MATHSTRUT,
 )
 
+# The alphabets that LaTeX declares with \DeclareMathAlphabet and its kin, and \Bbb and \bold, which pdflatex reads as
+# \mathbb and \mathbf. TeX ends each one's argument with \egroup. An alphabet that is all of another one's argument, or
+# that stands just before the } of another one's braced argument, takes that \egroup as an empty argument: pdflatex sets
+# \mathit\mathrm{d} and \mathbf{\mathrm}d as {}d. Before any other }, as in {\mathrm}, it reports an error. An alphabet
+# makes an ordinary atom, not an operator: pdflatex rejects \mathrm{d}\limits_x.
+MATH_ALPHABETS = (
+    BLACKBOARDBOLD,
+    BOLD,
+    MATHBB,
+    MATHBF,
+    MATHCAL,
+    MATHFRAK,
+    MATHIT,
+    MATHNORMAL,
+    MATHRM,
+    MATHSCR,
+    MATHSF,
+    MATHTT,
+)
+
 IDOTSINT = r"\idotsint"
 LATEX = r"\LaTeX"
 TEX = r"\TeX"
@@ -388,11 +408,25 @@ def font_factory(default: Optional[str], replacement: dict[str, Optional[str]]) 
     return fonts
 
 
+class EmboldenedFont(defaultdict[str, Optional[str]]):
+    r"""
+    A font in force inside \boldsymbol, \bm or \pmb.
+
+    These three embolden what they hold instead of choosing an alphabet, and the bold reaches a \mathrm or \rm at any
+    depth, through any other font: pdflatex sets \boldsymbol{\mathbf{\mathrm{d}}} and \boldsymbol{\rm d} as it sets
+    \boldsymbol{\mathrm{d}}, in bold upright (OT1/cmr/bx/n), and \pmb overprints the upright d.
+    """
+
+
+def embolden(font: defaultdict[str, Optional[str]]) -> EmboldenedFont:
+    return EmboldenedFont(font.default_factory, font)
+
+
 LOCAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     BLACKBOARDBOLD: font_factory("double-struck", {"fence": None}),
-    BM: font_factory("bold-italic", {"fence": None}),
+    BM: embolden(font_factory("bold-italic", {"fence": None})),
     BOLD: font_factory("bold", {"fence": None}),
-    BOLDSYMBOL: font_factory("bold", {"mi": "bold-italic", "mtext": None}),
+    BOLDSYMBOL: embolden(font_factory("bold", {"mi": "bold-italic", "mtext": None})),
     MATHBB: font_factory("double-struck", {"fence": None}),
     MATHBF: font_factory("bold", {"fence": None}),
     MATHCAL: font_factory("script", {"fence": None}),
@@ -406,16 +440,18 @@ LOCAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     MATHNORMAL: font_factory(None, {}),
     MIT: font_factory("italic", {"fence": None, "mi": None}),
     OLDSTYLE: font_factory("normal", {"fence": None}),
-    PMB: font_factory("bold", {"fence": None}),
+    PMB: embolden(font_factory("bold", {"fence": None})),
     SCR: font_factory("script", {"fence": None}),
     TT: font_factory("monospace", {"fence": None}),
 }
 
-# \boldsymbol, \bm and \pmb embolden their argument instead of choosing an alphabet. pdflatex sets \mathrm{d} inside
-# \boldsymbol or \bm in bold upright (OT1/cmr/bx/n), and \pmb overprints the upright d: \mathrm letters there are bold.
-# They are known by identity, since \mathbf's font is equal to \pmb's.
-EMBOLDENING_FONT_IDS = frozenset(id(LOCAL_FONTS[command]) for command in (BOLDSYMBOL, BM, PMB))
-MATHRM_EMBOLDENED = font_factory(None, {"mi": "bold"})
+# Inside \boldsymbol, \bm and \pmb a font command still sets its own variant (\boldsymbol{\mathbb{RC}} stays
+# double-struck) but stays emboldened, and \mathrm and \rm set their letters bold.
+MATHRM_EMBOLDENED = embolden(font_factory(None, {"mi": "bold"}))
+EMBOLDENED_LOCAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
+    **{command: embolden(font) for command, font in LOCAL_FONTS.items()},
+    MATHRM: MATHRM_EMBOLDENED,
+}
 
 OLD_STYLE_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
     r"\rm": font_factory(None, {"mi": "normal"}),
@@ -429,6 +465,11 @@ GLOBAL_FONTS = {
     **OLD_STYLE_FONTS,
     r"\cal": font_factory("script", {"fence": None}),
     r"\frak": font_factory("fraktur", {"fence": None}),
+}
+
+EMBOLDENED_GLOBAL_FONTS: dict[str, defaultdict[str, Optional[str]]] = {
+    **{command: embolden(font) for command, font in GLOBAL_FONTS.items()},
+    r"\rm": MATHRM_EMBOLDENED,
 }
 
 COMMANDS_WITH_ONE_PARAMETER = (

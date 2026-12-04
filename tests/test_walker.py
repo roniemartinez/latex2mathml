@@ -14,6 +14,7 @@ from latex2mathml.exceptions import (
     LimitsMustFollowMathOperatorError,
     MissingEndError,
     MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
     NumeratorNotFoundError,
 )
 from latex2mathml.walker import Node, walk
@@ -1723,6 +1724,43 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"\mathit\mathrm{d}",
+            [
+                Node(token=r"\mathit", children=(Node(token=r"\mathrm", children=(Node(token="{}", children=()),)),)),
+                Node(token="d"),
+            ],
+            id="issue-686-math-alphabet-argument-of-math-alphabet",
+        ),
+        pytest.param(
+            r"\mathbf{\mathrm}d",
+            [
+                Node(
+                    token=r"\mathbf",
+                    children=(
+                        Node(token="{}", children=(Node(token=r"\mathrm", children=(Node(token="{}", children=()),)),)),
+                    ),
+                ),
+                Node(token="d"),
+            ],
+            id="issue-686-math-alphabet-ends-math-alphabet-argument",
+        ),
+        pytest.param(
+            r"\mathrm\def\x{y}", [Node(token=r"\mathrm", children=())], id="issue-686-definition-as-font-argument"
+        ),
+        pytest.param(
+            r"{\tt \operatorname{2}}",
+            [
+                Node(
+                    token="{}",
+                    children=(
+                        Node(token=r"\tt", children=(Node(token=r"\operatorname"),)),
+                        Node(token="{}", children=(Node(token="2"),)),
+                    ),
+                )
+            ],
+            id="issue-687-operatorname-as-unbraced-argument",
+        ),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
@@ -1749,6 +1787,12 @@ def test_walk(latex: str, expected: list) -> None:
         pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),
         pytest.param(r"5\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator"),
         pytest.param(r"x^2'", DoubleSuperscriptsError, id="issue-392"),
+        pytest.param(r"{\mathrm}d", NoAvailableTokensError, id="issue-686-math-alphabet-takes-closing-brace"),
+        pytest.param(r"\frac{\mathrm}{y}d", NoAvailableTokensError, id="issue-686-math-alphabet-ends-frac-argument"),
+        pytest.param(r"{\boldsymbol}d", NoAvailableTokensError, id="issue-686-font-takes-closing-brace"),
+        pytest.param(r"\mathrm{dx}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathrm"),
+        pytest.param(r"\mathbf{xy}\limits_z", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-mathbf"),
+        pytest.param(r"\Bbb{RC}\limits_x", LimitsMustFollowMathOperatorError, id="issue-686-limits-after-bbb"),
     ],
 )
 def test_error(latex: str, exception: Union[tuple[Any, ...], Any]) -> None:
