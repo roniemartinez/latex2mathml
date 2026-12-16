@@ -122,6 +122,7 @@ class Converter:
     ) -> None:
         row = None
         cell = None
+        cell_nodes: list[Node] = []
 
         col_index = 0
         col_alignment = None
@@ -144,18 +145,19 @@ class Converter:
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
                 cell = self._make_matrix_cell(row, col_alignment)
 
-            if node.token == commands.BRACES:
-                self._convert_group(iter([node]), cell, font)
-            elif node.token == "&":
+            # A font or style declaration applies to the rest of its cell.
+            if node.token in ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
+                self._convert_group(iter(cell_nodes), cell, font)
+                cell_nodes.clear()
                 self._set_cell_alignment(cell, hfil_indexes)
                 hfil_indexes = []
+
+            if node.token == "&":
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
                 cell = self._make_matrix_cell(row, col_alignment)
                 if command in (commands.SPLIT, commands.ALIGN, commands.ALIGNSTAR) and col_index % 2 == 0:
                     SubElement(cell, "mi")
             elif node.token in (commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
-                self._set_cell_alignment(cell, hfil_indexes)
-                hfil_indexes = []
                 if numbered and not skip_number:
                     self.equation_counter += 1
                     eqn_cell = SubElement(row, "mtd")
@@ -178,10 +180,14 @@ class Converter:
             elif node.token == commands.HFIL:
                 hfil_indexes.append(True)
             else:
-                if row_index > len(row_lines):
-                    row_lines.append("none")
-                hfil_indexes.append(False)
-                self._convert_group(iter([node]), cell, font)
+                if node.token != commands.BRACES:
+                    if row_index > len(row_lines):
+                        row_lines.append("none")
+                    hfil_indexes.append(False)
+                cell_nodes.append(node)
+
+        if cell is not None:
+            self._convert_group(iter(cell_nodes), cell, font)
 
         if col_index > max_col_size:
             max_col_size = col_index

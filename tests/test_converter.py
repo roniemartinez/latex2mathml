@@ -534,6 +534,22 @@ def test_inner_table_inherits_font(environment: str) -> None:
     assert [(mi.text, mi.get("mathvariant")) for mi in letters] == [("a", "bold-italic"), ("b", "bold-italic")]
 
 
+def test_gathered_font_is_local_to_row() -> None:
+    latex = r"\boldsymbol{\begin{gathered}\rm a{b}\\c\end{gathered}}"
+    letters = convert_to_element(latex).findall(".//mi")
+    assert [(mi.text, mi.get("mathvariant")) for mi in letters] == [
+        ("a", "normal"),
+        ("b", "normal"),
+        ("c", "bold-italic"),
+    ]
+
+
+def test_aligned_style_is_local_to_cell() -> None:
+    left, right = convert_to_element(r"\begin{aligned}\scriptstyle a &= b\end{aligned}").findall(".//mtd")
+    assert left.findtext("mstyle[@scriptlevel='1']/mi") == "a"
+    assert right.find("mstyle") is None
+
+
 @pytest.mark.parametrize("environment", ["aligned", "gathered"])
 def test_inner_table_does_not_shadow_macro(environment: str) -> None:
     c = Converter()
