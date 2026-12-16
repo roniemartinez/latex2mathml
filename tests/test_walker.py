@@ -1729,6 +1729,12 @@ def test_walk(latex: str, expected: list) -> None:
     assert walk(latex) == expected
 
 
+@pytest.mark.parametrize("script", ["^2", "_1", "'"])
+def test_position_does_not_become_script_base(script: str) -> None:
+    latex = rf"\begin{{gathered}}[t]{script}x\\b\end{{gathered}}"
+    assert walk(latex)[0].children == walk(latex.replace("[t]", ""))[0].children
+
+
 @pytest.mark.parametrize(
     "latex, exception",
     [

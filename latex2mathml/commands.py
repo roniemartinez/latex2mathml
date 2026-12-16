@@ -224,9 +224,6 @@ SUBSTACK = r"\substack"
 SPLIT = r"\split"
 ALIGN = r"\align"
 ALIGNSTAR = r"\align*"
-ALIGNED = r"\aligned"
-GATHERED = r"\gathered"
-ALIGN_ENVIRONMENTS = (ALIGN, ALIGNSTAR, ALIGNED)
 MATRICES = (
     r"\matrix",
     r"\matrix*",
@@ -248,8 +245,8 @@ MATRICES = (
     EQALIGNNO,
     SMALLMATRIX,
     SPLIT,
-    *ALIGN_ENVIRONMENTS,
-    GATHERED,
+    ALIGN,
+    ALIGNSTAR,
 )
 
 BACKSLASH = "\\"
@@ -561,8 +558,8 @@ CONVERSION_MAP: dict[str, tuple[str, dict]] = {
             EQALIGNNO,
             SMALLMATRIX,
             SPLIT,
-            *ALIGN_ENVIRONMENTS,
-            GATHERED,
+            ALIGN,
+            ALIGNSTAR,
         )
     },
     DISPLAYLINES: ("mtable", {"rowspacing": "0.5em", "columnspacing": "1em", "displaystyle": "true"}),
@@ -573,10 +570,14 @@ CONVERSION_MAP: dict[str, tuple[str, dict]] = {
         "mtable",
         {"displaystyle": "true", "columnspacing": "0em", "rowspacing": "3pt"},
     ),
-    **{
-        environment: ("mtable", {"displaystyle": "true", "rowspacing": "3pt"})
-        for environment in (*ALIGN_ENVIRONMENTS, GATHERED)
-    },
+    ALIGN: (
+        "mtable",
+        {"displaystyle": "true", "rowspacing": "3pt"},
+    ),
+    ALIGNSTAR: (
+        "mtable",
+        {"displaystyle": "true", "rowspacing": "3pt"},
+    ),
     # subscripts/superscripts
     SUBSCRIPT: ("msub", {}),
     SUPERSCRIPT: ("msup", {}),

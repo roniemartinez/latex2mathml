@@ -1,7 +1,12 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    InvalidAlignmentError,
+    MissingEndError,
+)
 
 
 @pytest.mark.parametrize(
@@ -520,6 +525,31 @@ def test_inner_table_position(environment: str, position: str, align: str) -> No
     assert table is not None
     assert table.get("align") == align
     assert [mi.text for mi in table.iter("mi")] == ["a", "b"]
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+def test_inner_table_inherits_font(environment: str) -> None:
+    latex = rf"\boldsymbol{{\begin{{{environment}}}a\\{{b}}\end{{{environment}}}}}"
+    letters = convert_to_element(latex).findall(".//mi")
+    assert [(mi.text, mi.get("mathvariant")) for mi in letters] == [("a", "bold-italic"), ("b", "bold-italic")]
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+def test_inner_table_does_not_shadow_macro(environment: str) -> None:
+    c = Converter()
+    c.convert(rf"\newcommand{{\{environment}}}{{x}}")
+    assert c.convert(rf"\{environment}+1") == convert("x+1")
+
+
+def test_invalid_position_rejected_before_body() -> None:
+    from xml.etree.ElementTree import Element
+
+    c = Converter()
+    parent = Element("div")
+    with pytest.raises(InvalidAlignmentError):
+        c.convert(r"\begin{aligned}[l]\newcommand{\myletter}{x}a &= b\end{aligned}", parent=parent)
+    assert not c.macros
+    assert len(parent) == 0
 
 
 def test_equation_counter_persists() -> None:
