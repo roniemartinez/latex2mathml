@@ -496,6 +496,32 @@ def test_align_vs_align_star() -> None:
     assert "(1)" not in unnumbered
 
 
+def test_aligned_in_formula() -> None:
+    latex = r"X=\begin{aligned}a &= b & x &= y \\ c &= d & z &= w\end{aligned}+1"
+    assert convert(latex) == convert(latex.replace("aligned", "align*"))
+
+
+def test_gathered_in_formula() -> None:
+    element = convert_to_element(r"X=\begin{gathered}{c}\\a+b\end{gathered}")
+    table = element.find(".//mtable")
+    assert table is not None
+    assert table.get("displaystyle") == "true"
+    rows = table.findall("mtr")
+    assert [len(row) for row in rows] == [1, 1]
+    assert [row[0].get("columnalign") for row in rows] == ["center", "center"]
+    assert rows[0].findtext(".//mi") == "c"
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize(("position", "align"), [("t", "baseline 1"), ("b", "baseline -1"), ("c", "axis")])
+def test_inner_table_position(environment: str, position: str, align: str) -> None:
+    latex = rf"\begin{{{environment}}}[{position}]a\\b\end{{{environment}}}"
+    table = convert_to_element(latex).find(".//mtable")
+    assert table is not None
+    assert table.get("align") == align
+    assert [mi.text for mi in table.iter("mi")] == ["a", "b"]
+
+
 def test_equation_counter_persists() -> None:
     c = Converter(display="block")
     r1 = c.convert(r"\begin{align} a &= 1 \end{align}")

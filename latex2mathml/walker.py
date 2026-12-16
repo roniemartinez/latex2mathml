@@ -577,6 +577,16 @@ def _get_environment_node(
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
     children = children[:-1]
+    command = rf"\{environment}"
+    if command in (commands.ALIGNED, commands.GATHERED):
+        # These environments take a vertical position, not a column specification.
+        if children and children[0].token == commands.OPENING_BRACKET:
+            positions = {"t": "baseline 1", "b": "baseline -1", "c": "axis"}
+            if len(children) < 3 or children[2].token != commands.CLOSING_BRACKET or children[1].token not in positions:
+                raise InvalidAlignmentError
+            return Node(token=command, children=children[3:], attributes={"align": positions[children[1].token]})
+        return Node(token=command, children=children)
+
     alignment = ""
 
     if len(children) and children[0].token == commands.OPENING_BRACKET:
@@ -598,7 +608,7 @@ def _get_environment_node(
         alignment = "".join(c.token for c in children[0].children)
         children = children[1:]
 
-    return Node(token=rf"\{environment}", children=children, alignment=alignment)
+    return Node(token=command, children=children, alignment=alignment)
 
 
 def _consume_brace_arg(tokens: Iterator[str]) -> list[str]:

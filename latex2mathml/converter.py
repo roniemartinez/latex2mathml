@@ -145,7 +145,7 @@ class Converter:
                 hfil_indexes = []
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
                 cell = self._make_matrix_cell(row, col_alignment)
-                if command in (commands.SPLIT, commands.ALIGN, commands.ALIGNSTAR) and col_index % 2 == 0:
+                if command in (commands.SPLIT, *commands.ALIGN_ENVIRONMENTS) and col_index % 2 == 0:
                     SubElement(cell, "mi")
             elif node.token in (commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
                 self._set_cell_alignment(cell, hfil_indexes)
@@ -193,7 +193,7 @@ class Converter:
             eqn_num = SubElement(eqn_cell, "mtext")
             eqn_num.text = f"({self.equation_counter})"
 
-        if max_col_size and command in (commands.ALIGN, commands.ALIGNSTAR):
+        if max_col_size and command in commands.ALIGN_ENVIRONMENTS:
             spacing = ("0em", "2em")
             multiplier = max_col_size // len(spacing)
             parent.set("columnspacing", " ".join(spacing * multiplier))
@@ -347,8 +347,10 @@ class Converter:
             if command in commands.MATRICES:
                 if command == commands.CASES:
                     alignment = "l"
-                elif command in (commands.SPLIT, commands.ALIGN, commands.ALIGNSTAR):
+                elif command in (commands.SPLIT, *commands.ALIGN_ENVIRONMENTS):
                     alignment = "rl"
+                elif command == commands.GATHERED:
+                    alignment = "c"
                 self._convert_matrix(iter(node.children), _parent, command, alignment=alignment)
             elif command == commands.CFRAC:
                 for child in node.children:
