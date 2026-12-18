@@ -146,13 +146,13 @@ class Converter:
                 cell = self._make_matrix_cell(row, col_alignment)
 
             # A font or style declaration applies to the rest of its cell.
-            if node.token in ("&", commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
+            if node.token in (commands.AMPERSAND, commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
                 self._convert_group(iter(cell_nodes), cell, font)
                 cell_nodes.clear()
                 self._set_cell_alignment(cell, hfil_indexes)
                 hfil_indexes = []
 
-            if node.token == "&":
+            if node.token == commands.AMPERSAND:
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
                 cell = self._make_matrix_cell(row, col_alignment)
                 if command in (commands.SPLIT, commands.ALIGN, commands.ALIGNSTAR) and col_index % 2 == 0:
