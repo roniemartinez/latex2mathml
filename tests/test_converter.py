@@ -568,6 +568,13 @@ def test_invalid_position_rejected_before_body() -> None:
     assert len(parent) == 0
 
 
+@pytest.mark.parametrize("ending", ["", r"\\", r"\cr"])
+@pytest.mark.parametrize(("content", "align"), [(r"\hfil b", "right"), (r"b \hfil", "left"), (r"\hfil b \hfil", None)])
+def test_hfil_aligns_last_cell(content: str, align: str | None, ending: str) -> None:
+    cells = convert_to_element(rf"\begin{{matrix}}a & {content}{ending}\end{{matrix}}").findall(".//mtd")
+    assert [cell.get("columnalign") for cell in cells] == [None, align]
+
+
 def test_equation_counter_persists() -> None:
     c = Converter(display="block")
     r1 = c.convert(r"\begin{align} a &= 1 \end{align}")

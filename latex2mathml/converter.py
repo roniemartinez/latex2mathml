@@ -188,6 +188,7 @@ class Converter:
 
         if cell is not None:
             self._convert_group(iter(cell_nodes), cell, font)
+            self._set_cell_alignment(cell, hfil_indexes)
 
         if col_index > max_col_size:
             max_col_size = col_index
