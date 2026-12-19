@@ -1,5 +1,5 @@
 from itertools import chain
-from typing import Any, Iterator, NamedTuple, Optional
+from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
 from latex2mathml.exceptions import (
@@ -178,9 +178,7 @@ def _walk(
             if token in (commands.OVERSET, commands.STACKREL, commands.UNDERSET):
                 children = children[::-1]
             node = Node(token=token, children=children)
-        elif token in commands.COMMANDS_WITH_ONE_PARAMETER or (
-            token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
-        ):
+        elif _takes_one_argument(token):
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children)
         elif token == commands.NOT:
@@ -273,6 +271,8 @@ def _walk(
             continue
         elif token == commands.MATHCHOICE:
             choices = tuple(_walk(tokens, terminator=terminator, limit=4, macros=_macros))
+            if len(choices) < 4:
+                raise NoAvailableTokensError
             # In block (display) mode use arg 0, in inline (text) mode use arg 1
             choice = choices[0] if block else choices[1]
             if choice.children:
@@ -420,7 +420,10 @@ def _walk(
             )
             break
         elif token == commands.SIDESET:
-            left, right, operator = tuple(_walk(tokens, terminator=terminator, limit=3, macros=_macros))
+            arguments = tuple(_walk(tokens, terminator=terminator, limit=3, macros=_macros))
+            if len(arguments) < 3:
+                raise NoAvailableTokensError
+            left, right, operator = arguments
             left_token, left_children = _make_subsup(left)
             right_token, right_children = _make_subsup(right)
             attributes = {"movablelimits": "false"}
@@ -449,7 +452,9 @@ def _walk(
                 ),
             )
         elif token == commands.SKEW:
-            width_node, child = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
+            # LaTeX's \skew{amount}{accent}{base} sets {\mkern h accent{\mkern-h{base}\mkern h}\mkern-h}, h being half
+            # the amount: whatever in the accent waits for an argument, a macro's parameter too, takes the base group.
+            width_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
             width = width_node.token
             if width == commands.BRACES:
                 if width_node.children is None or len(width_node.children) == 0:
@@ -457,7 +462,33 @@ def _walk(
                 width = width_node.children[0].token
             if not width.isdigit():
                 raise InvalidWidthError
-            node = Node(token=token, children=(child,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
+            half = f"{0.0555 * int(width) / 2:.3f}em"
+            kern = Node(token=commands.MKERN, attributes={"width": half})
+            unkern = Node(token=commands.MKERN, attributes={"width": f"-{half}"})
+            accent_tokens = _skew_argument(tokens, terminator)
+            base_tokens = _skew_argument(tokens, terminator)
+            skewed = [commands.MKERN, half, *accent_tokens, commands.OPENING_BRACE, commands.MKERN, f"-{half}"]
+            skewed += [commands.OPENING_BRACE, *base_tokens, commands.CLOSING_BRACE, commands.MKERN, half]
+            skewed += [commands.CLOSING_BRACE, commands.CLOSING_BRACE]  # the base group's end, then the skew's
+            rest = iter(skewed)
+            try:
+                nodes = _walk(rest, terminator=commands.CLOSING_BRACE, block=block, macros=_macros, depth=depth)
+            except StopIteration:  # a macro in the accent with more parameters than the base group fills
+                raise NoAvailableTokensError from None
+            ended = nodes[-1:] == [Node(token=commands.CLOSING_BRACE)] and next(rest, None) is None
+            if not ended or not _holds(nodes, unkern):
+                # Something in the accent wanted an argument after the base group, read the group as text, a color,
+                # a delimiter or a dimension, or dropped it. TeX stops on each, as the group starts with \mkern.
+                raise NoAvailableTokensError
+            nodes = nodes[:-1]
+            accent = _skewed_accent(nodes, kern, unkern)
+            if accent is not None and (
+                _takes_one_argument(accent.token)
+                or accent.token in (commands.SMASH, commands.SQRT, *commands.EXTENSIBLE_ARROWS)
+            ):
+                node = Node(token=token, children=(accent,), attributes={"width": f"{0.0555 * int(width):.3f}em"})
+            else:
+                node = Node(token=commands.BRACES, children=(*nodes, unkern))
         elif token.startswith(commands.BEGIN):
             node = _get_environment_node(token, tokens, macros=_macros, block=block)
         elif token == commands.NEWCOMMAND:
@@ -496,6 +527,37 @@ def _walk(
     if not has_available_tokens:
         raise NoAvailableTokensError
     return group
+
+
+def _takes_one_argument(token: str) -> bool:
+    return token in commands.COMMANDS_WITH_ONE_PARAMETER or (
+        token.startswith(commands.MATH) and token not in commands.MATH_NON_FONT_COMMANDS
+    )
+
+
+def _skew_argument(tokens: Iterator[str], terminator: Optional[str]) -> list[str]:
+    r"""An argument of \skew as TeX reads it: one token, or what a group holds without its braces."""
+    token = next(tokens, None)
+    if token is None or token in (terminator, commands.CLOSING_BRACE, "&"):
+        raise NoAvailableTokensError  # TeX stops at the end of the group, cell or formula
+    if token == commands.OPENING_BRACE:
+        return _read_until_close_brace(tokens)
+    return [token]
+
+
+def _holds(nodes: Iterable[Node], wanted: Node) -> bool:
+    return any(node == wanted or _holds(node.children or (), wanted) for node in nodes)
+
+
+def _skewed_accent(nodes: list[Node], kern: Node, unkern: Node) -> Optional[Node]:
+    r"""The accent with the base as its children, when \skew's accent is one command that took the base group alone."""
+    if len(nodes) == 2 and nodes[1].children is not None and len(nodes[1].children) == 1:
+        group = nodes[1].children[0]
+        if group.children is not None and len(group.children) == 3 and group.children[::2] == (unkern, kern):
+            base = group.children[1]
+            if base.token == commands.BRACES:
+                return Node(token=nodes[1].token, children=base.children)
+    return None
 
 
 def _make_subsup(node: Node) -> tuple[str, tuple[Node, ...]]:
