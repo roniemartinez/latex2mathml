@@ -273,6 +273,16 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "fxy2026",
+      "name": "Xinyi Fan",
+      "avatar_url": "https://avatars.githubusercontent.com/u/228696973?v=4",
+      "profile": "https://github.com/fxy2026",
+      "contributions": [
+        "code",
+        "test"
+      ]
     }
   ],
   "contributorsPerLine": 7,
