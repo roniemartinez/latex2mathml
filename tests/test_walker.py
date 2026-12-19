@@ -1750,7 +1750,6 @@ def test_position_does_not_become_script_base(script: str) -> None:
         pytest.param(r"\genfrac(){1pt}4ab", InvalidStyleForGenfracError, id="invalid-style-for-genfrac"),
         pytest.param(r"\begin{array}\end{array1}", MissingEndError, id="missing-end"),
         pytest.param(r"\begin{matrix*}[xxx]\end{matrix*}", InvalidAlignmentError, id="invalid-alignment"),
-        pytest.param(r"\begin{aligned}[l]a & = b\end{aligned}", InvalidAlignmentError, id="invalid-aligned-position"),
         pytest.param(r"\skew{}\hat b", InvalidWidthError, id="invalid-width"),
         pytest.param(r"\skew{X}\hat b", InvalidWidthError, id="invalid-width-not-number"),
         pytest.param(r"\limits^{\pi}", LimitsMustFollowMathOperatorError, id="limits-must-follow-math-operator-blank"),

@@ -1,4 +1,4 @@
-from itertools import chain
+from itertools import chain, islice
 from typing import Any, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -577,15 +577,15 @@ def _get_environment_node(
     # script cannot attach to the closing bracket.
     attributes = None
     if environment in ("aligned", "gathered"):
-        first = next(tokens, None)
-        if first == commands.OPENING_BRACKET:
-            positions = {"t": "baseline 1", "b": "baseline -1", "c": "axis"}
-            position = next(tokens, "")
-            if position not in positions or next(tokens, None) != commands.CLOSING_BRACKET:
-                raise InvalidAlignmentError
-            attributes = {"align": positions[position]}
-        elif first is not None:
-            tokens = chain([first], tokens)
+        positions = {"t": "baseline 1", "b": "baseline -1", "c": "axis"}
+        option: list[str] = []
+        for expected in ((commands.OPENING_BRACKET,), positions, (commands.CLOSING_BRACKET,)):
+            option.extend(islice(tokens, 1))
+            if not option or option[-1] not in expected:
+                tokens = chain(option, tokens)
+                break
+        else:
+            attributes = {"align": positions[option[1]]}
 
     terminator = rf"{commands.END}{{{environment}}}"
     children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))

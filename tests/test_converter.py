@@ -1,10 +1,11 @@
+from html import unescape
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
 from latex2mathml.exceptions import (
     DoubleSubscriptsError,
     DoubleSuperscriptsError,
-    InvalidAlignmentError,
     MissingEndError,
 )
 
@@ -557,15 +558,29 @@ def test_inner_table_does_not_shadow_macro(environment: str) -> None:
     assert c.convert(rf"\{environment}+1") == convert("x+1")
 
 
-def test_invalid_position_rejected_before_body() -> None:
+def test_failed_parse_leaves_parent_unchanged() -> None:
     from xml.etree.ElementTree import Element
 
-    c = Converter()
     parent = Element("div")
-    with pytest.raises(InvalidAlignmentError):
-        c.convert(r"\begin{aligned}[l]\newcommand{\myletter}{x}a &= b\end{aligned}", parent=parent)
-    assert not c.macros
+    with pytest.raises(MissingEndError):
+        convert(r"\begin{aligned}a &= b", parent=parent)
     assert len(parent) == 0
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize("start", ["[A,B]", "[l]", "[x]", "[t+1]", "[t", "["])
+def test_bracket_at_start_is_content(environment: str, start: str) -> None:
+    table = convert_to_element(rf"\begin{{{environment}}}{start}x\\y\end{{{environment}}}").find(".//mtable")
+    assert table is not None
+    assert table.get("align") is None
+    assert [unescape("".join(row.itertext())) for row in table] == [f"{start}x", "y"]
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize("body", ["", "[", "[t", "[t]"])
+def test_short_body_keeps_following_content(environment: str, body: str) -> None:
+    element = convert_to_element(rf"\begin{{{environment}}}{body}\end{{{environment}}}xyz")
+    assert "".join(element.itertext()).endswith("xyz")
 
 
 @pytest.mark.parametrize("ending", ["", r"\\", r"\cr"])
