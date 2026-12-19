@@ -136,6 +136,7 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
     </tr>
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="http://www.cuppajoeman.com"><img src="https://avatars.githubusercontent.com/u/19198104?v=4&size=100" width="100px" height="100px" alt="ccn"/><br /><sub><b>ccn</b></sub></a><br /><a href="https://github.com/roniemartinez/latex2mathml/issues?q=author%3Acuppajoeman" title="Bug reports">🐛</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/fxy2026"><img src="https://avatars.githubusercontent.com/u/228696973?v=4&size=100" width="100px" height="100px" alt="Xinyi Fan"/><br /><sub><b>Xinyi Fan</b></sub></a><br /><a href="https://github.com/roniemartinez/latex2mathml/commits?author=fxy2026" title="Code">💻</a> <a href="https://github.com/roniemartinez/latex2mathml/commits?author=fxy2026" title="Tests">⚠️</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/JMerrill-Fairness"><img src="https://avatars.githubusercontent.com/u/76137333?v=4&size=100" width="100px" height="100px" alt="JMerrill-Fairness"/><br /><sub><b>JMerrill-Fairness</b></sub></a><br /><a href="https://github.com/roniemartinez/latex2mathml/issues?q=author%3AJMerrill-Fairness" title="Bug reports">🐛</a></td>
     </tr>
   </tbody>
