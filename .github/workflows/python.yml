@@ -46,3 +46,5 @@ jobs:
       - name: Code Coverage
         uses: codecov/codecov-action@v7.1.1
         if: ${{ success() }}
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
