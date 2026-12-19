@@ -1,7 +1,16 @@
+from typing import Optional
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+    MissingSuperScriptOrSubscriptError,
+    NoAvailableTokensError,
+)
+from latex2mathml.walker import MAX_MACRO_DEPTH
 
 
 @pytest.mark.parametrize(
@@ -395,10 +404,181 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\bigl\{ x \bigr\}", id="issue-674-braces"),
+        pytest.param(r"\Bigl\langle x \Bigr\rangle", id="issue-674-angle-brackets"),
+        pytest.param(r"\big. x", id="issue-674-empty-delimiter"),
+        pytest.param(r"\big{(x} y", id="issue-674-braced-delimiter-and-more"),
+        pytest.param(r"x^\big{(y} z", id="issue-674-braced-delimiter-as-argument"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "text"),
+    [
+        pytest.param(r"\big\|", "&#x02016;", id="double-bar"),
+        pytest.param(r"\bigl\lfloor", "&#x0230A;", id="lfloor"),
+        pytest.param(r"\Biggr\rfloor", "&#x0230B;", id="rfloor"),
+        pytest.param(r"\bigm\vert", "&#x0007C;", id="vert"),
+        pytest.param(r"\Bigg\backslash", "&#x0005C;", id="backslash"),
+        pytest.param(r"\Big\uparrow", "&#x02191;", id="uparrow"),
+        pytest.param(r"\bigg\foo", r"\foo", id="unknown-command"),
+        pytest.param(r"\big(", "(", id="character"),
+        pytest.param(r"\big[", "[", id="character-without-symbol"),
+        pytest.param(r"\Bigr.", None, id="period"),
+        pytest.param(r"\big\arrowvert", "&#x023D0;", id="arrowvert"),
+        pytest.param(r"\bigl\Arrowvert", "&#x02016;", id="double-arrowvert"),
+        pytest.param(r"\Bigg\bracevert", "&#x023AA;", id="bracevert"),
+        pytest.param(r"\bigr>", "&#x027E9;", id="greater-than"),
+        pytest.param(r"\big{\lfloor}", "&#x0230A;", id="braced-command"),
+        pytest.param(r"\big{}", None, id="empty-group"),
+        pytest.param(r"\big/", "/", id="slash"),
+        pytest.param(r"\bigl\lvert", "&#x0007C;", id="lvert"),
+        # MathJax's \lt and \gt, which its delimiter table maps to the angle brackets
+        pytest.param(r"\big\lt", "&#x027E8;", id="lt"),
+        pytest.param(r"\Biggr\gt", "&#x027E9;", id="gt"),
+        pytest.param(r"\bigl{\lt}", "&#x027E8;", id="braced-lt"),
+    ],
+)
+def test_big_delimiter(latex: str, text: Optional[str]) -> None:
+    mo = convert_to_element(latex).find("mrow/mo")
+    assert mo is not None
+    assert mo.text == text
+
+
+# pdflatex (amsmath) sets each pair in the same box; \big{} is its "Missing delimiter (. inserted)".
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\bigl< x \bigr>", r"\bigl\langle x \bigr\rangle", id="less-and-greater-than"),
+        pytest.param(r"\Bigl< x \Bigr>", r"\Bigl\langle x \Bigr\rangle", id="less-and-greater-than-big"),
+        pytest.param(r"x \Bigr>", r"x \Bigr\rangle", id="greater-than-alone"),
+        pytest.param(r"\big{(} x", r"\big( x", id="braced-character"),
+        pytest.param(r"\Bigl{\{} x \Bigr{\}}", r"\Bigl\{ x \Bigr\}", id="braced-escaped-braces"),
+        pytest.param(r"\big{<} x", r"\big< x", id="braced-less-than"),
+        pytest.param(r"\big{.} x", r"\big. x", id="braced-period"),
+        pytest.param(r"\big{} x", r"\big. x", id="empty-group"),
+        pytest.param(r"\newcommand{\X}{x} \big{(\X} y", r"\big{(x} y", id="macro-after-braced-delimiter"),
+        pytest.param(r"\def\X{(}\big\X x", r"\big( x", id="macro"),
+        pytest.param(
+            r"\newcommand{\la}{\langle}\bigl\la x \bigr\rangle", r"\bigl\langle x \bigr\rangle", id="macro-newcommand"
+        ),
+        pytest.param(r"\def\X{(}\big{\X} x", r"\big( x", id="macro-in-group"),
+        pytest.param(r"\def\Y{(}\def\X{\Y}\big\X x", r"\big( x", id="macro-of-a-macro"),
+        pytest.param(r"\def\X{(y}\big\X x", r"\big{(y} x", id="macro-of-delimiter-and-more"),
+        pytest.param(r"\def\X{(}\big{\X y} x", r"\big{(y} x", id="macro-in-group-and-more"),
+        pytest.param(r"\def\E{}\big\E x", r"\big. x", id="empty-macro"),
+        pytest.param(r"\newcommand{\id}[1]{#1}\big{\id(} x", r"\big( x", id="macro-with-a-parameter"),
+        pytest.param(r"\def\X{<}\Bigl\X x \Bigr>", r"\Bigl\langle x \Bigr\rangle", id="macro-of-less-than"),
+        pytest.param(r"\def\X{\arrowvert}\big\X x", r"\big\arrowvert x", id="macro-of-arrowvert"),
+        # The tokenizer reads .5 as one number; pdflatex reads the delimiter . and then 5.
+        pytest.param(r"\big.5", r"\big. 5", id="period-then-digit"),
+        pytest.param(r"\Bigg.25", r"\Bigg. 25", id="period-then-digits"),
+        pytest.param(r"\bigl.5 x \bigr)", r"\bigl. 5 x \bigr)", id="period-then-digit-and-more"),
+        pytest.param(r"\big.5^2", r"\big. 5^2", id="period-then-digit-with-superscript"),
+        pytest.param(r"{\big.5}", r"{\big. 5}", id="period-then-digit-in-group"),
+        pytest.param(r"\big{.5}", r"\big{. 5}", id="braced-period-then-digit"),
+        pytest.param(r"\def\d{.5}\big\d", r"\big{. 5}", id="macro-of-period-then-digit"),
+        pytest.param(r"\def\b{\big}\b.5", r"\big. 5", id="macro-of-big"),
+    ],
+)
+def test_big_delimiter_as_pdflatex(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+def test_big_braced_delimiter_counts_macro_depth() -> None:
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(\d+\) exceeded$"):
+        convert(r"\def\x{\big{(\x}}\x")
+
+
+def _big_macro_chain(length: int, use: str = r"\big@ x") -> str:
+    # Macros \ma, \mb, \mc, and so on for length macros, each expanding to the next and the last to "(", then use with
+    # @ standing for \ma. TeX names are letters, so the digits of each index become letters.
+    names = [r"\m" + "".join(chr(ord("a") + int(digit)) for digit in str(i)) for i in range(length)]
+    definitions = "".join(rf"\def{name}{{{following}}}" for name, following in zip(names, [*names[1:], "("]))
+    return definitions + use.replace("@", names[0])
+
+
+# The expansions that give \big its delimiter count toward the macro depth limit with those that led to the \big, and
+# the rest of the expansion is read at the depth they reached.
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH), r"\big( x", id="chain"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\o{\big@ x}\o"), r"\big( x", id="chain-in-macro"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\r{(@}\big\r x"), r"\big{((} x", id="chain-in-rest"),
+        pytest.param(
+            _big_macro_chain(MAX_MACRO_DEPTH - 2, r"\def\r{\s}\def\s{(@}\big\r x"),
+            r"\big{((} x",
+            id="chain-in-rest-of-two-expansions",
+        ),
+    ],
+)
+def test_big_macro_delimiter_at_depth_limit(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+@pytest.mark.parametrize(
+    "latex",
+    [
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH + 1), id="one-past-the-limit"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH, r"\def\o{\big@ x}\o"), id="one-past-the-limit-in-macro"),
+        pytest.param(_big_macro_chain(MAX_MACRO_DEPTH, r"\def\r{(@}\big\r x"), id="one-past-the-limit-in-rest"),
+        pytest.param(
+            _big_macro_chain(MAX_MACRO_DEPTH - 1, r"\def\r{\s}\def\s{(@}\big\r x"),
+            id="one-past-the-limit-in-rest-of-two-expansions",
+        ),
+        pytest.param(r"\def\x{\x}\big\x", id="recursive"),
+        pytest.param(r"\def\x{(\big\x}\big\x", id="recursive-rest"),
+        pytest.param(r"\def\x{(\big{\x}}\big{\x}", id="recursive-rest-braced"),
+        pytest.param(r"\def\x{(\bigr\x}\bigl\x", id="recursive-rest-bigl-bigr"),
+        pytest.param(r"\def\x{(\Big\x}\Big\x", id="recursive-rest-Big"),
+        pytest.param(r"\newcommand{\x}[1]{(\big{\x{#1}}}\big{\x{a}}", id="recursive-rest-with-parameter"),
+        pytest.param(r"\def\x{(\big\y}\def\y{)\big\x}\big\x", id="mutually-recursive-rest"),
+        pytest.param(r"\def\x{\left(\big\x\right)}\x", id="recursive-rest-with-left"),
+        pytest.param(r"\def\x{(\big\x}\left(\big\x\right)", id="recursive-rest-inside-left"),
+        pytest.param(r"\def\x{(\big\x}x^{\big\x}", id="recursive-rest-in-superscript"),
+    ],
+)
+def test_big_macro_delimiter_over_depth_limit(latex: str) -> None:
+    with pytest.raises(RecursionError, match=r"^Maximum macro expansion depth \(\d+\) exceeded$"):
+        convert(latex)
+
+
+def test_big_macro_delimiter_arguments_past_the_delimiter() -> None:
+    # pdflatex reports "Missing delimiter (. inserted)": the macro's argument is not in \big's.
+    with pytest.raises(NoAvailableTokensError):
+        convert(r"\newcommand{\id}[1]{#1}\big\id( x")
+
+
+# pdflatex stops when the input or the group ends where \big's delimiter should be.
+@pytest.mark.parametrize(
+    ("latex", "exception"),
+    [
+        pytest.param(r"\big", NoAvailableTokensError, id="end-of-input"),
+        pytest.param(r"x^\big", MissingSuperScriptOrSubscriptError, id="end-of-input-in-superscript"),
+        pytest.param(r"{\big}", NoAvailableTokensError, id="closing-brace"),
+        pytest.param(r"\big}", NoAvailableTokensError, id="stray-closing-brace"),
+        pytest.param(r"{\big", NoAvailableTokensError, id="end-of-input-in-group"),
+        pytest.param(r"\left(\big\right)", NoAvailableTokensError, id="right"),
+        pytest.param(r"\sqrt[\big]{x}", NoAvailableTokensError, id="closing-bracket"),
+    ],
+)
+def test_big_missing_delimiter(latex: str, exception: type[Exception]) -> None:
+    with pytest.raises(exception):
+        convert(latex)
+
+
+def test_big_period_then_digit_as_superscript() -> None:
+    # pdflatex sets x^\big.5 as x^{\big.}5. The walker cannot hand the 5 back to the superscript's caller, so it
+    # stays in the superscript, in the delimiter's box; the msup keeps its two children and the 5 is not lost.
+    math = convert_to_element(r"x^\big.5")
+    msup = math.find("mrow/msup")
+    assert msup is not None
+    assert len(msup) == 2
+    assert [mn.text for mn in math.iter("mn")] == ["5"]
 
 
 @pytest.mark.parametrize(
