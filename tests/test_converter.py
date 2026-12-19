@@ -395,10 +395,56 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\unicode{9786}", id="issue-680-decimal"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("latex", "expected"),
+    [
+        pytest.param(r"\unicode{65}", r"\unicode{x41}", id="decimal"),
+        pytest.param(r"\unicode{0065}", r"\unicode{x41}", id="decimal-leading-zeros"),
+        pytest.param(r"\unicode{120}", r"\unicode{x78}", id="decimal-three-digits"),
+        pytest.param(r"\unicode{263A}", r"\unicode{x263A}", id="digits-and-letters"),
+        pytest.param(r"\unicode{x65}", r"\unicode{101}", id="hexadecimal-after-x"),
+        pytest.param(r"\unicode{1114111}", r"\unicode{x10FFFF}", id="decimal-last-code-point"),
+        pytest.param("\\unicode{" + "0" * 4299 + "65}", r"\unicode{x41}", id="leading-zeros-past-int-digit-limit"),
+        pytest.param(r"\unicode9786", r"\unicode{9}786", id="unbraced-one-digit"),
+        pytest.param(r"\unicode 9786", r"\unicode{9}786", id="unbraced-after-a-space"),
+        pytest.param(r"x^\unicode9786", r"x^\unicode{9}786", id="unbraced-as-a-superscript"),
+        pytest.param(r"\def\u{\unicode}\u9786", r"\unicode{x9786}", id="unbraced-digits-after-a-macro"),
+    ],
+)
+def test_unicode_code_point(latex: str, expected: str) -> None:
+    assert convert(latex) == convert(expected)
+
+
+def _outcome(latex: str) -> str:
+    # The MathML, or the name of the latex2mathml exception that stopped the conversion
+    try:
+        return convert(latex)
+    except Exception as error:
+        if type(error).__module__ != "latex2mathml.exceptions":
+            raise
+        return type(error).__name__
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        pytest.param("\u0666\u0665", id="arabic-indic-digits"),
+        pytest.param("\uff16\uff15", id="full-width-digits"),
+        pytest.param("²", id="superscript-two"),
+        pytest.param("1" + "0" * 7, id="eight-digits"),
+        pytest.param("4" * 4301, id="past-int-digit-limit"),
+    ],
+)
+def test_unicode_not_decimal(code: str) -> None:
+    # Not ASCII digits, or more digits than 1114111 (U+10FFFF) has: the outcome of the same argument after x
+    assert _outcome(rf"\unicode{{{code}}}") == _outcome(rf"\unicode{{x{code}}}")
 
 
 @pytest.mark.parametrize(
