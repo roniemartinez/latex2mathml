@@ -273,6 +273,15 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "JMerrill-Fairness",
+      "name": "JMerrill-Fairness",
+      "avatar_url": "https://avatars.githubusercontent.com/u/76137333?v=4",
+      "profile": "https://github.com/JMerrill-Fairness",
+      "contributions": [
+        "bug"
+      ]
     }
   ],
   "contributorsPerLine": 7,
