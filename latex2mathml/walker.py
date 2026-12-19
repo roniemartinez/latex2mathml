@@ -1,5 +1,5 @@
 from itertools import chain
-from typing import Any, Iterator, NamedTuple, Optional
+from typing import Any, Iterator, NamedTuple, Optional, Union
 
 from latex2mathml import commands
 from latex2mathml.exceptions import (
@@ -8,6 +8,7 @@ from latex2mathml.exceptions import (
     DoubleSuperscriptsError,
     ExtraLeftOrMissingRightError,
     InvalidAlignmentError,
+    InvalidDelimiterError,
     InvalidStyleForGenfracError,
     InvalidWidthError,
     LimitsMustFollowMathOperatorError,
@@ -26,7 +27,7 @@ MAX_MACRO_DEPTH = 100
 class Node(NamedTuple):
     token: str
     children: Optional[tuple[Any, ...]] = None
-    delimiter: Optional[str] = None
+    delimiter: Optional[Union[str, tuple[str, str]]] = None  # a fraction's two delimiters are a pair
     alignment: Optional[str] = None
     text: Optional[str] = None
     attributes: Optional[dict[str, str]] = None
@@ -326,19 +327,19 @@ def _walk(
             commands.OVER,
         ):
             attributes = None
-            delimiter = None
+            delimiters = None
 
             if token == commands.ABOVEWITHDELIMS:
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiters, tokens = _read_delimiters(tokens, _macros)
             elif token == commands.ATOPWITHDELIMS:
                 attributes = {"linethickness": "0"}
-                delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+                delimiters, tokens = _read_delimiters(tokens, _macros)
             elif token == commands.BRACE:
-                delimiter = "{}"
+                delimiters = ("{", "}")
             elif token == commands.BRACK:
-                delimiter = "[]"
+                delimiters = ("[", "]")
             elif token == commands.CHOOSE:
-                delimiter = "()"
+                delimiters = ("(", ")")
 
             if token in (commands.ABOVE, commands.ABOVEWITHDELIMS):
                 dimension_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
@@ -370,7 +371,7 @@ def _walk(
                 children = (*group, *denominator)
             else:
                 children = (Node(token=commands.BRACES, children=tuple(group)), *denominator)
-            group = [Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiter)]
+            group = [Node(token=commands.FRAC, children=children, attributes=attributes, delimiter=delimiters)]
             if sibling is not None:
                 group.append(sibling)
             break
@@ -409,14 +410,14 @@ def _walk(
             else:
                 node = Node(token=token, children=children, alignment="")
         elif token == commands.GENFRAC:
-            delimiter = next(tokens).lstrip("\\") + next(tokens).lstrip("\\")
+            delimiters, tokens = _read_delimiters(tokens, _macros)
             dimension_node, style_node = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
             dimension = _unwrap_token(dimension_node)
             style = _get_style(style_node)
             attributes = {"linethickness": dimension}
             children = tuple(_walk(tokens, terminator=terminator, limit=2, macros=_macros))
             group.extend(
-                [Node(token=style), Node(token=token, children=children, delimiter=delimiter, attributes=attributes)]
+                [Node(token=style), Node(token=token, children=children, delimiter=delimiters, attributes=attributes)]
             )
             break
         elif token == commands.SIDESET:
@@ -715,3 +716,33 @@ def _expand_macro(token: str, tokens: Iterator[str], macros: dict[str, tuple[lis
     for _ in range(nargs):
         args.append(_consume_brace_arg(tokens))
     return _substitute_params(body, args)
+
+
+def _read_delimiters(
+    tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]
+) -> tuple[tuple[str, str], Iterator[str]]:
+    # Reads a fraction's two delimiters as TeX does: a macro is expanded, and reading goes on into its expansion.
+    # Returns the two and the tokens to read on from.
+    delimiters: list[str] = []
+    for _ in range(2):
+        token = next(tokens, None)
+        depth = 0
+        while token is not None and token in macros:
+            if depth >= MAX_MACRO_DEPTH:
+                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            try:
+                expansion = _expand_macro(token, tokens, macros)
+            except StopIteration:  # the input ends before the macro's arguments
+                raise NoAvailableTokensError from None
+            tokens = chain(iter(expansion), tokens)
+            token = next(tokens, None)
+            depth += 1
+        if token is None:
+            raise NoAvailableTokensError
+        if token.startswith(".") and token[1:].isdigit():  # the tokenizer reads ".5" as one number
+            tokens = chain(iter([token[1:]]), tokens)
+            token = "."
+        if token not in commands.TEX_DELIMITERS:
+            raise InvalidDelimiterError
+        delimiters.append(token)
+    return (delimiters[0], delimiters[1]), tokens

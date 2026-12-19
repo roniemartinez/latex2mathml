@@ -335,7 +335,7 @@ class Converter:
                 else:
                     element.text = node.text.replace(" ", "&#x000A0;")
                 self._set_font(element, "mtext", font)
-        elif node.delimiter is not None and command not in (commands.FRAC, commands.GENFRAC):
+        elif isinstance(node.delimiter, str):
             if node.delimiter != ".":
                 symbol = convert_symbol(node.delimiter)
                 element.text = node.delimiter if symbol is None else "&#x{};".format(symbol)
@@ -416,14 +416,10 @@ class Converter:
             self._convert_and_append_command(r"\vert", parent)
         elif node.token == r"\Vmatrix":
             self._convert_and_append_command(r"\Vert", parent)
-        elif (
-            node.token in (commands.FRAC, commands.GENFRAC)
-            and node.delimiter is not None
-            and node.delimiter[delimiter_index] != "."
-        ):
-            self._convert_and_append_command(
-                node.delimiter[delimiter_index], parent, {"minsize": size, "maxsize": size}
-            )
+        elif isinstance(node.delimiter, tuple):
+            delimiter = node.delimiter[delimiter_index]
+            if delimiter != ".":
+                self._convert_and_append_command(delimiter, parent, {"minsize": size, "maxsize": size})
         elif not is_prefix and node.token == commands.SKEW and node.attributes is not None:
             SubElement(parent, "mspace", width="-" + node.attributes["width"])
 
@@ -601,7 +597,7 @@ class Converter:
 
     @staticmethod
     def _convert_and_append_command(command: str, parent: Element, attributes: Optional[dict[str, str]] = None) -> None:
-        code_point = convert_symbol(command)
+        code_point = commands.DELIMITERS.get(command) or convert_symbol(command)
         mo = SubElement(parent, "mo", attributes if attributes is not None else {})
         mo.text = "&#x{};".format(code_point) if code_point else command
 
