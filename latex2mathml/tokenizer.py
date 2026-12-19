@@ -2,6 +2,7 @@ import re
 from typing import Iterator
 
 from latex2mathml import commands
+from latex2mathml.exceptions import NoAvailableTokensError
 from latex2mathml.symbols_parser import convert_symbol
 
 UNITS = ("in", "mm", "cm", "pt", "em", "ex", "pc", "bp", "dd", "cc", "sp", "mu")
@@ -28,6 +29,12 @@ PATTERN = re.compile(
     """,
     re.VERBOSE,
 )
+# A comment in a text argument runs to the end of its line, and the next line's leading spaces go with it. A line
+# ends at LF, CR or CRLF, as TeX reads it. An escaped character such as \% or \\ is matched first and kept.
+TEXT_COMMENT_PATTERN = re.compile(r"(\\.)|%[^\r\n]*((?:\r\n?|\n)[ \t]*)?")
+# Commands of the text_cmd pattern whose argument is a URL or CSS, where % is a character: hyperref reads
+# \href's URL so, and MathJax reads \class and \style raw. In \color and \textcolor, % is a comment.
+VALUE_COMMANDS = (commands.CLASS, commands.HREF, commands.STYLE)
 
 
 def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
@@ -39,6 +46,8 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
     """
     for match in PATTERN.finditer(latex_string):
         tokens = tuple(filter(lambda x: x is not None, match.groups()))
+        if skip_comments and match.group("text_content") is not None and match.group("text_cmd") not in VALUE_COMMANDS:
+            tokens = (tokens[0], TEXT_COMMENT_PATTERN.sub(_drop_comment, match.group("text_content")))
         if tokens[0].startswith(commands.VERB):
             yield commands.VERB
             yield tokens[2]  # verb_content
@@ -59,3 +68,15 @@ def tokenize(latex_string: str, skip_comments: bool = True) -> Iterator[str]:
                 yield "".join(captured.split(" "))
                 continue
             yield captured
+
+
+def _drop_comment(match: re.Match[str]) -> str:
+    """
+    Keeps an escaped character and drops a comment. Raises NoAvailableTokensError for a comment that reaches the end
+    of the argument: it hides the closing brace, so the argument is never closed and LaTeX stops.
+    """
+    if match.group(1) is not None:
+        return match.group(1)
+    if match.group(2) is None:
+        raise NoAvailableTokensError
+    return ""
