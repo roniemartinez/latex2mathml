@@ -30,6 +30,10 @@ class InvalidStyleForGenfracError(Exception):
     pass
 
 
+class InvalidUnicodeError(Exception):
+    pass
+
+
 class MissingEndError(Exception):
     pass
 

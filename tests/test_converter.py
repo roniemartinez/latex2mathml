@@ -1,7 +1,14 @@
+from xml.etree.ElementTree import fromstring
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    InvalidUnicodeError,
+    MissingEndError,
+)
 
 
 @pytest.mark.parametrize(
@@ -395,10 +402,35 @@ def test_converter(snapshot: str, latex: str) -> None:
         pytest.param(r"\mathchoice{D}{T}{S}{SS}", id="mathchoice-inline"),
         pytest.param(r"\def\bold#1{\mathbf{#1}} \bold{x}", id="def-with-args"),
         pytest.param(r"\newcommand{\foo}[1]{## #1} \foo{x}", id="newcommand-escaped-hash"),
+        pytest.param(r"\unicode{0x263A}", id="issue-679-0x-prefix"),
     ],
 )
 def test_converter_inline(snapshot: str, latex: str) -> None:
     assert convert(latex) == snapshot
+
+
+@pytest.mark.parametrize(
+    ("code", "reference"),
+    [
+        # Hexadecimal is written with x; an argument of one digit reads the same in decimal (#680)
+        pytest.param("9", "&#x9;", id="tab"),
+        pytest.param("xA", "&#xA;", id="line-feed"),
+        pytest.param("xD", "&#xD;", id="carriage-return"),
+        pytest.param("x20", "&#x20;", id="space"),
+        pytest.param("xD7FF", "&#xD7FF;", id="below-surrogates"),
+        pytest.param("xE000", "&#xE000;", id="above-surrogates"),
+        pytest.param("xFFFD", "&#xFFFD;", id="fffd"),
+        pytest.param("x10000", "&#x10000;", id="first-supplementary"),
+        pytest.param("x10FFFF", "&#x10FFFF;", id="last-code-point"),
+        pytest.param("x263a", "&#x263a;", id="lower-case"),
+    ],
+)
+def test_unicode_well_formed(code: str, reference: str) -> None:
+    mathml = convert(rf"\unicode{{{code}}}")
+    assert mathml == (
+        f'<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>{reference}</mi></mrow></math>'
+    )
+    fromstring(mathml)
 
 
 @pytest.mark.parametrize(
@@ -413,6 +445,23 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\unicode{}", InvalidUnicodeError, id="issue-679-unicode-empty"),
+        pytest.param(r"\unicode{x}", InvalidUnicodeError, id="issue-679-unicode-prefix-only"),
+        pytest.param(r"\unicode{0x}", InvalidUnicodeError, id="issue-679-unicode-0x-prefix-only"),
+        pytest.param(r"\unicode{zz}", InvalidUnicodeError, id="issue-679-unicode-not-hexadecimal"),
+        pytest.param(r"\unicode{x41z}", InvalidUnicodeError, id="issue-679-unicode-trailing-letter"),
+        pytest.param(r"\unicode{xx41}", InvalidUnicodeError, id="issue-679-unicode-two-prefixes"),
+        pytest.param(r"\unicode{0}", InvalidUnicodeError, id="issue-679-unicode-zero"),
+        pytest.param(r"\unicode{5}", InvalidUnicodeError, id="issue-679-unicode-control-character"),
+        pytest.param(r"\unicode{8}", InvalidUnicodeError, id="issue-679-unicode-below-tab"),
+        pytest.param(r"\unicode{xB}", InvalidUnicodeError, id="issue-679-unicode-between-line-feed-and-return"),
+        pytest.param(r"\unicode{x1F}", InvalidUnicodeError, id="issue-679-unicode-below-space"),
+        pytest.param(r"\unicode{xD800}", InvalidUnicodeError, id="issue-679-unicode-first-surrogate"),
+        pytest.param(r"\unicode{xDFFF}", InvalidUnicodeError, id="issue-679-unicode-last-surrogate"),
+        pytest.param(r"\unicode{xFFFE}", InvalidUnicodeError, id="issue-679-unicode-fffe"),
+        pytest.param(r"\unicode{xFFFF}", InvalidUnicodeError, id="issue-679-unicode-ffff"),
+        pytest.param(r"\unicode{x110000}", InvalidUnicodeError, id="issue-679-unicode-above-unicode"),
+        pytest.param(r"\unicode[.8,.2][Arial]{x263A}", InvalidUnicodeError, id="issue-679-unicode-optional-arguments"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
