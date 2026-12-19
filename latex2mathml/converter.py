@@ -180,10 +180,9 @@ class Converter:
             elif node.token == commands.HFIL:
                 hfil_indexes.append(True)
             else:
-                if node.token != commands.BRACES:
-                    if row_index > len(row_lines):
-                        row_lines.append("none")
-                    hfil_indexes.append(False)
+                if node.token != commands.BRACES and row_index > len(row_lines):
+                    row_lines.append("none")
+                hfil_indexes.append(False)
                 cell_nodes.append(node)
 
         if cell is not None:

@@ -569,7 +569,17 @@ def test_invalid_position_rejected_before_body() -> None:
 
 
 @pytest.mark.parametrize("ending", ["", r"\\", r"\cr"])
-@pytest.mark.parametrize(("content", "align"), [(r"\hfil b", "right"), (r"b \hfil", "left"), (r"\hfil b \hfil", None)])
+@pytest.mark.parametrize(
+    ("content", "align"),
+    [
+        (r"\hfil b", "right"),
+        (r"b \hfil", "left"),
+        (r"\hfil b \hfil", None),
+        (r"\hfil {b}", "right"),
+        (r"{b} \hfil", "left"),
+        (r"\hfil {b} \hfil", None),
+    ],
+)
 def test_hfil_aligns_last_cell(content: str, align: str | None, ending: str) -> None:
     cells = convert_to_element(rf"\begin{{matrix}}a & {content}{ending}\end{{matrix}}").findall(".//mtd")
     assert [cell.get("columnalign") for cell in cells] == [None, align]
