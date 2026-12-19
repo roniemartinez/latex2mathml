@@ -1,4 +1,3 @@
-from itertools import chain
 from typing import Any, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -21,6 +20,51 @@ from latex2mathml.tokenizer import tokenize
 
 MULTIPRIMES = "multiprimes"
 MAX_MACRO_DEPTH = 100
+MAX_MACRO_EXPANSIONS = 1000
+
+
+class _TokenStream:
+    """Tokens with room in front: a macro's expansion is pushed back and read before the tokens after the macro.
+
+    Each token keeps the depth of the expansion that produced it, and depth is that of the token last read. What an
+    argument leaves of an expansion is read by the walk around it, so the depth has to travel with the tokens: a macro
+    that expands into itself through an argument (\\def\\A{a\\mathrel\\A}) then gets one level deeper each time.
+    The expansions of one formula are counted together, those of a macro read whole included.
+    """
+
+    def __init__(self, tokens: Iterator[str], depth: int = 0, parent: Optional["_TokenStream"] = None) -> None:
+        self._tokens = tokens
+        self._pushed: list[tuple[str, int]] = []
+        self._depth = depth
+        self._root: _TokenStream = self if parent is None else parent._root
+        self._expansions = 0
+        self.depth = depth
+
+    def __iter__(self) -> "_TokenStream":
+        return self
+
+    def __next__(self) -> str:
+        if self._pushed:
+            token, self.depth = self._pushed.pop()
+            return token
+        token = next(self._tokens)
+        self.depth = self._depth
+        return token
+
+    def expand(self) -> int:
+        """Count an expansion of the macro last read and return the depth of the tokens it expands to.
+
+        Depth alone does not bound the work: eleven definitions that each use the one before twice expand 2047 times.
+        """
+        if self.depth >= MAX_MACRO_DEPTH:
+            raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+        self._root._expansions += 1
+        if self._root._expansions > MAX_MACRO_EXPANSIONS:
+            raise RecursionError(f"Maximum number of macro expansions ({MAX_MACRO_EXPANSIONS}) exceeded")
+        return self.depth + 1
+
+    def push(self, tokens: list[str], depth: int) -> None:
+        self._pushed.extend((token, depth) for token in reversed(tokens))
 
 
 class Node(NamedTuple):
@@ -34,18 +78,17 @@ class Node(NamedTuple):
 
 
 def walk(data: str, display: str = "inline", macros: Optional[dict[str, tuple[list[str], int]]] = None) -> list[Node]:
-    tokens = tokenize(data)
+    tokens = _TokenStream(tokenize(data))
     block = display == "block"
     return _walk(tokens, block=block, macros={} if macros is None else macros)
 
 
 def _walk(
-    tokens: Iterator[str],
+    tokens: _TokenStream,
     terminator: Optional[str] = None,
     limit: int = 0,
     block: bool = False,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
-    depth: int = 0,
 ) -> list[Node]:
     _macros = {} if macros is None else macros
     group: list[Node] = []
@@ -183,9 +226,13 @@ def _walk(
         ):
             children = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))
             node = Node(token=token, children=children)
-        elif token == commands.NOT:
+        elif token == commands.NOT and not limit:
+            # Read as an argument, \not is one math character and negates nothing (the else branch below).
             try:
                 next_node = tuple(_walk(tokens, terminator=terminator, limit=1, macros=_macros))[0]
+                if next_node.token == terminator:
+                    group.extend((Node(token=token), next_node))
+                    break
                 if next_node.token.startswith("\\"):
                     negated_symbol = r"\n" + next_node.token[1:]
                     symbol = convert_symbol(negated_symbol)
@@ -473,19 +520,11 @@ def _walk(
             _parse_newenvironment(tokens, _macros)
             continue
         elif token in _macros:
-            if depth >= MAX_MACRO_DEPTH:
-                raise RecursionError(f"Maximum macro expansion depth ({MAX_MACRO_DEPTH}) exceeded")
+            depth = tokens.expand()
             expanded_tokens = _expand_macro(token, tokens, _macros)
-            if not expanded_tokens:
-                continue
-            chained = chain(iter(expanded_tokens), tokens)
-            remaining_limit = max(0, limit - len(group)) if limit else 0
-            group.extend(
-                _walk(
-                    chained, terminator=terminator, block=block, macros=_macros, depth=depth + 1, limit=remaining_limit
-                )
-            )
-            break
+            # read the expansion here: what an argument leaves of it is read after the argument
+            tokens.push(expanded_tokens, depth)
+            continue
         else:
             node = Node(token=token)
 
@@ -541,7 +580,7 @@ def _get_style(node: Node) -> str:
 
 def _get_environment_node(
     token: str,
-    tokens: Iterator[str],
+    tokens: _TokenStream,
     macros: Optional[dict[str, tuple[list[str], int]]] = None,
     block: bool = False,
 ) -> Node:
@@ -568,7 +607,7 @@ def _get_environment_node(
         begin_expanded = _substitute_params(begin_body, args)
         end_expanded = _substitute_params(end_body, args)
         expanded = [*begin_expanded, *raw_tokens, *end_expanded]
-        result = _walk(iter(expanded), macros=_macros, block=block)
+        result = _walk(_TokenStream(iter(expanded)), macros=_macros, block=block)
         if len(result) == 1:
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))

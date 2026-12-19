@@ -1723,6 +1723,42 @@ from latex2mathml.walker import Node, walk
             ],
             id="issue-392-superscript",
         ),
+        pytest.param(
+            r"x^\not= y",
+            [
+                Node(token="^", children=(Node(token="x"), Node(token=r"\not"))),
+                Node(token="="),
+                Node(token="y"),
+            ],
+            id="issue-682-not-as-superscript",
+        ),
+        pytest.param(
+            r"x^{\not}= y",
+            [
+                Node(token="^", children=(Node(token="x"), Node(token="{}", children=(Node(token=r"\not"),)))),
+                Node(token="="),
+                Node(token="y"),
+            ],
+            id="issue-682-not-before-closing-brace",
+        ),
+        pytest.param(
+            r"\left(\not\right)x",
+            [
+                Node(
+                    token=r"\left",
+                    children=(Node(token=r"\not"), Node(token=r"\right", delimiter=")")),
+                    delimiter="(",
+                ),
+                Node(token="x"),
+            ],
+            id="issue-682-not-before-right",
+        ),
+        pytest.param(
+            r"\not\not\in x",
+            [Node(token=r"\not"), Node(token=r"\not"), Node(token=r"\in"), Node(token="x")],
+            id="issue-682-not-not",
+        ),
+        pytest.param(r"{\not\in}", [Node(token="{}", children=(Node(token=r"\nin"),))], id="issue-682-not-in-braces"),
     ],
 )
 def test_walk(latex: str, expected: list) -> None:
