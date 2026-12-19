@@ -573,32 +573,36 @@ def _get_environment_node(
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))
     terminator = rf"{commands.END}{{{environment}}}"
-    children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))
+    # The options are read before the body, so that the first cell does not take them in as an operand.
+    alignment = ""
+    following = next(tokens, None)
+    if environment == "array" and following == commands.OPENING_BRACKET:
+        _read_option(tokens, _macros)  # the array's vertical position ([t], [b] or [c]) is read and left out
+        following = next(tokens, None)
+    if following == commands.OPENING_BRACKET:
+        option = _read_option(tokens, _macros)
+        if any(node.token not in "lcr|" for node in option):
+            raise InvalidAlignmentError
+        alignment, following = "".join(node.token for node in option), next(tokens, None)
+    elif following == commands.OPENING_BRACE and environment in ("array", "subarray"):
+        # the group is the column specification, whatever it holds; its l, c, r and | give the alignment
+        specification = _walk(tokens, terminator=commands.CLOSING_BRACE, macros=_macros)
+        alignment = "".join(node.token for node in specification if node.token in ("l", "c", "r", "|"))
+        following = next(tokens, None)
+    if following is None:
+        raise MissingEndError
+    children = tuple(_walk(chain([following], tokens), terminator=terminator, macros=_macros, block=block))
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
-    children = children[:-1]
-    alignment = ""
+    return Node(token=rf"\{environment}", children=children[:-1], alignment=alignment)
 
-    if len(children) and children[0].token == commands.OPENING_BRACKET:
-        children_iter = iter(children)
-        next(children_iter)  # remove BRACKET
-        for c in children_iter:
-            if c.token == commands.CLOSING_BRACKET:
-                break
-            elif c.token not in "lcr|":
-                raise InvalidAlignmentError
-            alignment += c.token
-        children = tuple(children_iter)
-    elif (
-        len(children)
-        and children[0].children is not None
-        and children[0].token == commands.BRACES
-        and all(c.token in "lcr|" for c in children[0].children)
-    ):
-        alignment = "".join(c.token for c in children[0].children)
-        children = children[1:]
 
-    return Node(token=rf"\{environment}", children=children, alignment=alignment)
+def _read_option(tokens: Iterator[str], macros: dict[str, tuple[list[str], int]]) -> tuple[Node, ...]:
+    """Walk an optional argument after its [, up to its ]."""
+    option = tuple(_walk(tokens, terminator=commands.CLOSING_BRACKET, macros=macros))
+    if not option or option[-1].token != commands.CLOSING_BRACKET:
+        raise InvalidAlignmentError  # the option is never closed
+    return option[:-1]
 
 
 def _consume_brace_arg(tokens: Iterator[str]) -> list[str]:
