@@ -585,6 +585,14 @@ def test_hfil_aligns_last_cell(content: str, align: str | None, ending: str) -> 
     assert [cell.get("columnalign") for cell in cells] == [None, align]
 
 
+@pytest.mark.parametrize("cell", ["b", "{b}"])
+@pytest.mark.parametrize(("rule", "line"), [(r"\hline", "solid"), (r"\hdashline", "dashed")])
+def test_rule_after_row(cell: str, rule: str, line: str) -> None:
+    table = convert_to_element(rf"\begin{{matrix}}a \\ {cell} \\ {rule} c\end{{matrix}}").find(".//mtable")
+    assert table is not None
+    assert table.get("rowlines") == f"none {line}"
+
+
 def test_equation_counter_persists() -> None:
     c = Converter(display="block")
     r1 = c.convert(r"\begin{align} a &= 1 \end{align}")
