@@ -508,6 +508,8 @@ from latex2mathml.tokenizer import tokenize
         pytest.param("X^123", ["X", "^", "1", "23"], id="issue-203-3"),
         pytest.param("X^1.23", ["X", "^", "1", ".23"], id="issue-203-4"),
         pytest.param(r"X_\mathrm{min}", ["X", "_", r"\mathrm", "{", "m", "i", "n", "}"], id="issue-203-5"),
+        pytest.param(r"\mathrm{d}x", [r"\mathrm", "d", "x"], id="issue-686-mathrm-letter"),
+        pytest.param(r"\mathbf{d}\mathsterling", ["&#x1D41D;", "&#x000A3;"], id="issue-686-math-symbols"),
         pytest.param(r"\hbox{E=mc^2}", [r"\hbox", "E=mc^2"], id="hbox"),
         pytest.param(r"\style{color:red}", [r"\style", "color:red"], id="style"),
         pytest.param(r"\frac12", [r"\frac", "1", "2"], id="issue-245-1"),
