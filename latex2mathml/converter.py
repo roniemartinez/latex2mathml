@@ -116,6 +116,7 @@ class Converter:
     ) -> None:
         row = None
         cell = None
+        content: Element  # where the cell's next node goes: the cell, or a style begun in it
 
         col_index = 0
         col_alignment = None
@@ -136,15 +137,15 @@ class Converter:
 
             if cell is None:
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
-                cell = self._make_matrix_cell(row, col_alignment)
+                cell = content = self._make_matrix_cell(row, col_alignment)
 
             if node.token == commands.BRACES:
-                self._convert_group(iter([node]), cell)
+                self._convert_group(iter([node]), content)
             elif node.token == "&":
                 self._set_cell_alignment(cell, hfil_indexes)
                 hfil_indexes = []
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
-                cell = self._make_matrix_cell(row, col_alignment)
+                cell = content = self._make_matrix_cell(row, col_alignment)
                 if command in (commands.SPLIT, commands.ALIGN, commands.ALIGNSTAR) and col_index % 2 == 0:
                     SubElement(cell, "mi")
             elif node.token in (commands.DOUBLEBACKSLASH, commands.CARRIAGERETURN):
@@ -162,7 +163,7 @@ class Converter:
                 col_index = 0
                 col_alignment, col_index = self._get_column_alignment(alignment, col_alignment, col_index)
                 row = SubElement(parent, "mtr")
-                cell = self._make_matrix_cell(row, col_alignment)
+                cell = content = self._make_matrix_cell(row, col_alignment)
             elif node.token in (commands.NONUMBER, commands.NOTAG):
                 skip_number = True
             elif node.token == commands.HLINE:
@@ -175,7 +176,10 @@ class Converter:
                 if row_index > len(row_lines):
                     row_lines.append("none")
                 hfil_indexes.append(False)
-                self._convert_group(iter([node]), cell)
+                self._convert_group(iter([node]), content)
+                if node.token in (*commands.MSTYLE_SIZES, *commands.STYLES):
+                    # A style or size command applies to the rest of its cell, so the cell's later nodes go into it.
+                    content = content[-1]
 
         if col_index > max_col_size:
             max_col_size = col_index
