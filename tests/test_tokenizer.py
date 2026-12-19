@@ -520,6 +520,18 @@ from latex2mathml.tokenizer import tokenize
         ),
         pytest.param(r"\begin {cases} \end {cases}", [r"\begin{cases}", r"\end{cases}"], id="issue-391"),
         pytest.param(r"\operatorname { s n } x", [r"\operatorname{sn}", "x"], id="issue-391-operatorname"),
+        pytest.param(
+            "\\begin\n{cases}\\end\n{cases}", [r"\begin{cases}", r"\end{cases}"], id="issue-663-begin-newline"
+        ),
+        pytest.param("\\begin\t{cases}\\end\t{cases}", [r"\begin{cases}", r"\end{cases}"], id="issue-663-begin-tab"),
+        pytest.param(
+            "\\begin%c\n{cases}\\end %c\n\t{cases}", [r"\begin{cases}", r"\end{cases}"], id="issue-663-begin-comment"
+        ),
+        pytest.param(
+            "\\operatorname\n{s\tn}x", [r"\operatorname{sn}", "x"], id="issue-663-operatorname-newline-and-tab"
+        ),
+        pytest.param("\\operatorname%c\n{sn}x", [r"\operatorname{sn}", "x"], id="issue-663-operatorname-comment"),
+        pytest.param(r"\begin%c{cases}x", [r"\begin"], id="issue-663-comment-hides-the-name"),
     ],
 )
 def test_tokenize(latex: str, expected: list) -> None:

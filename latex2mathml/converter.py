@@ -7,7 +7,7 @@ from xml.sax.saxutils import unescape
 
 from latex2mathml import commands
 from latex2mathml.symbols_parser import convert_symbol
-from latex2mathml.walker import MULTIPRIMES, Node, walk
+from latex2mathml.walker import MULTIPRIMES, Expansions, Node, walk
 
 COLUMN_ALIGNMENT_MAP = {"r": "right", "l": "left", "c": "center"}
 OPERATORS = frozenset(
@@ -91,6 +91,7 @@ class Converter:
         self.display = display
         self.equation_counter = 0
         self.macros: dict[str, tuple[list[str], int]] = {}
+        self._expansions = Expansions()
 
     def convert(self, latex: str, parent: Optional[Element] = None) -> str:
         return self._convert(self.convert_to_element(latex, parent))
@@ -100,7 +101,9 @@ class Converter:
         attrib = {"xmlns": self.xmlns, "display": self.display}
         math = Element(tag, attrib) if parent is None else SubElement(parent, tag, attrib)
         row = SubElement(math, "mrow")
-        self._convert_group(iter(walk(latex, self.display, macros=self.macros)), row)
+        # the formula's macro limits hold for the math in its \hbox{$...$} too
+        self._expansions = Expansions()
+        self._convert_group(iter(walk(latex, self.display, macros=self.macros, expansions=self._expansions)), row)
         return math
 
     def reset(self) -> None:
@@ -202,6 +205,7 @@ class Converter:
         self, nodes: Iterable[Node], parent: Element, font: Optional[dict[str, Optional[str]]] = None
     ) -> None:
         _font = font
+        self._expansions.enter()
         for node in nodes:
             token = node.token
             if token in (*commands.MSTYLE_SIZES, *commands.STYLES):
@@ -234,6 +238,7 @@ class Converter:
                 attributes = node.attributes or {}
                 _row = SubElement(parent, "mrow", attrib=attributes)
                 self._convert_group(iter(node.children), _row, _font)
+        self._expansions.leave()
 
     def _convert_command(self, node: Node, parent: Element, font: Optional[dict[str, Optional[str]]] = None) -> None:
         command = node.token
@@ -317,7 +322,7 @@ class Converter:
                         mtext = None
                     else:
                         _row = SubElement(parent, "mrow")
-                        self._convert_group(iter(walk(text, macros=self.macros)), _row)
+                        self._convert_group(iter(walk(text, macros=self.macros, expansions=self._expansions)), _row)
             else:
                 if command in (
                     commands.FBOX,

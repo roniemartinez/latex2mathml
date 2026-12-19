@@ -1,7 +1,20 @@
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MaxMacroDepthExceededError,
+    MaxMacroExpansionsExceededError,
+    MissingEndError,
+)
+
+
+def _hbox_chain(levels: int) -> str:
+    """Each macro uses the one before twice, inside \\hbox{$...$}: 2**(levels + 1) - 1 expansions in all."""
+    names = [r"\c" + chr(97 + level % 26) + chr(97 + level // 26) for level in range(levels + 1)]
+    definitions = "".join(rf"\def{name}{{\hbox{{${inner}{inner}$}}}}" for inner, name in zip(names, names[1:]))
+    return rf"\def{names[0]}{{x}}" + definitions + names[-1]
 
 
 @pytest.mark.parametrize(
@@ -413,11 +426,35 @@ def test_converter_inline(snapshot: str, latex: str) -> None:
             id="newenvironment-missing-end",
         ),
         pytest.param(r"\def\A{\A} \A", RecursionError, id="macro-recursion-depth"),
+        pytest.param(r"\def\a{\hbox{$\a$}}\a", MaxMacroDepthExceededError, id="issue-663-macro-recursion-through-hbox"),
+        pytest.param(
+            r"\def\a{\hbox{$" + r"\left(" * 10 + r"\a" + r"\right)" * 10 + r"$}}\a",
+            MaxMacroDepthExceededError,
+            id="issue-663-macro-recursion-through-hbox-and-ten-left-right",
+        ),
+        pytest.param(_hbox_chain(20), MaxMacroExpansionsExceededError, id="issue-663-hbox-expansions-counted-together"),
     ],
 )
 def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
     with pytest.raises(exception):
         convert(latex)
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        pytest.param("{", "}", id="group"),
+        pytest.param(r"\sqrt{", "}", id="sqrt"),
+        pytest.param(r"\left(", r"\right)", id="left-right"),
+        pytest.param(r"\frac{", "}{1}", id="frac"),
+        pytest.param("x^{", "}", id="superscript"),
+        pytest.param(r"\begin{matrix}", r"\end{matrix}", id="matrix"),
+    ],
+)
+@pytest.mark.parametrize("levels", [1, 10])
+def test_macro_recursion_through_nested_levels(opening: str, closing: str, levels: int) -> None:
+    with pytest.raises(MaxMacroDepthExceededError):
+        convert(r"\def\a{" + opening * levels + r"\a" + closing * levels + r"}\a")
 
 
 @pytest.mark.parametrize(
@@ -477,6 +514,7 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
             "block",
             id="newenvironment-with-args",
         ),
+        pytest.param(r"\newcommand{\swap}[2]{#2#1}\swap{a}{b}", "ba", "inline", id="newcommand-two-args"),
         pytest.param(
             r"\newcommand\R{\mathbb{R}} \R",
             r"\mathbb{R}",
@@ -487,6 +525,17 @@ def test_converter_raises(latex: str, exception: type[BaseException]) -> None:
 )
 def test_macro(latex: str, expected: str, display: str) -> None:
     assert convert(latex, display=display) == convert(expected, display=display)
+
+
+def test_macro_limits_hold_per_formula() -> None:
+    converter = Converter()
+    latex = r"\def\a{x}" + r"\a" * 600
+    assert converter.convert(latex) == converter.convert(latex) == convert("x" * 600)
+
+
+def test_sibling_groups_after_a_macro() -> None:
+    # nesting counts the levels open at once, not every group
+    assert convert(r"\def\a{x}\a" + "{x}" * 300) == convert("x" + "{x}" * 300)
 
 
 def test_align_vs_align_star() -> None:
