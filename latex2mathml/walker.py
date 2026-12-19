@@ -1,4 +1,4 @@
-from itertools import chain
+from itertools import chain, islice
 from typing import Any, Iterator, NamedTuple, Optional
 
 from latex2mathml import commands
@@ -572,11 +572,33 @@ def _get_environment_node(
         if len(result) == 1:
             return result[0]
         return Node(token=commands.BRACES, children=tuple(result))
+
+    # Consume the optional position before walking the body so a leading
+    # script cannot attach to the closing bracket.
+    attributes = None
+    if environment in ("aligned", "gathered"):
+        positions = {"t": "baseline 1", "b": "baseline -1", "c": "axis"}
+        option: list[str] = []
+        for expected in ((commands.OPENING_BRACKET,), positions, (commands.CLOSING_BRACKET,)):
+            option.extend(islice(tokens, 1))
+            if not option or option[-1] not in expected:
+                tokens = chain(option, tokens)
+                break
+        else:
+            attributes = {"align": positions[option[1]]}
+
     terminator = rf"{commands.END}{{{environment}}}"
     children = tuple(_walk(tokens, terminator=terminator, macros=macros, block=block))
     if len(children) and children[-1].token != terminator:
         raise MissingEndError
     children = children[:-1]
+
+    # Reuse the unnumbered table layouts without reserving bare macro names.
+    if environment == "aligned":
+        return Node(token=commands.ALIGNSTAR, children=children, attributes=attributes)
+    if environment == "gathered":
+        return Node(token=commands.DISPLAYLINES, children=children, alignment="c", attributes=attributes)
+
     alignment = ""
 
     if len(children) and children[0].token == commands.OPENING_BRACKET:

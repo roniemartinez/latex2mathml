@@ -273,6 +273,25 @@
       "contributions": [
         "bug"
       ]
+    },
+    {
+      "login": "fxy2026",
+      "name": "Xinyi Fan",
+      "avatar_url": "https://avatars.githubusercontent.com/u/228696973?v=4",
+      "profile": "https://github.com/fxy2026",
+      "contributions": [
+        "code",
+        "test"
+      ]
+    },
+    {
+      "login": "JMerrill-Fairness",
+      "name": "JMerrill-Fairness",
+      "avatar_url": "https://avatars.githubusercontent.com/u/76137333?v=4",
+      "profile": "https://github.com/JMerrill-Fairness",
+      "contributions": [
+        "bug"
+      ]
     }
   ],
   "contributorsPerLine": 7,

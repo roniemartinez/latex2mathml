@@ -1,7 +1,13 @@
+from html import unescape
+
 import pytest
 
 from latex2mathml.converter import Converter, convert, convert_to_element
-from latex2mathml.exceptions import DoubleSubscriptsError, DoubleSuperscriptsError, MissingEndError
+from latex2mathml.exceptions import (
+    DoubleSubscriptsError,
+    DoubleSuperscriptsError,
+    MissingEndError,
+)
 
 
 @pytest.mark.parametrize(
@@ -524,6 +530,112 @@ def test_align_vs_align_star() -> None:
     unnumbered = convert(r"\begin{align*} x &= 1 \end{align*}", display="block")
     assert "(1)" in numbered
     assert "(1)" not in unnumbered
+
+
+def test_aligned_in_formula() -> None:
+    latex = r"X=\begin{aligned}a &= b & x &= y \\ c &= d & z &= w\end{aligned}+1"
+    assert convert(latex) == convert(latex.replace("aligned", "align*"))
+
+
+def test_gathered_in_formula() -> None:
+    element = convert_to_element(r"X=\begin{gathered}{c}\\a+b\end{gathered}")
+    table = element.find(".//mtable")
+    assert table is not None
+    assert table.get("displaystyle") == "true"
+    rows = table.findall("mtr")
+    assert [len(row) for row in rows] == [1, 1]
+    assert [row[0].get("columnalign") for row in rows] == ["center", "center"]
+    assert rows[0].findtext(".//mi") == "c"
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize(("position", "align"), [("t", "baseline 1"), ("b", "baseline -1"), ("c", "axis")])
+def test_inner_table_position(environment: str, position: str, align: str) -> None:
+    latex = rf"\begin{{{environment}}}[{position}]a\\b\end{{{environment}}}"
+    table = convert_to_element(latex).find(".//mtable")
+    assert table is not None
+    assert table.get("align") == align
+    assert [mi.text for mi in table.iter("mi")] == ["a", "b"]
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+def test_inner_table_inherits_font(environment: str) -> None:
+    latex = rf"\boldsymbol{{\begin{{{environment}}}a\\{{b}}\end{{{environment}}}}}"
+    letters = convert_to_element(latex).findall(".//mi")
+    assert [(mi.text, mi.get("mathvariant")) for mi in letters] == [("a", "bold-italic"), ("b", "bold-italic")]
+
+
+def test_gathered_font_is_local_to_row() -> None:
+    latex = r"\boldsymbol{\begin{gathered}\rm a{b}\\c\end{gathered}}"
+    letters = convert_to_element(latex).findall(".//mi")
+    assert [(mi.text, mi.get("mathvariant")) for mi in letters] == [
+        ("a", "normal"),
+        ("b", "normal"),
+        ("c", "bold-italic"),
+    ]
+
+
+def test_aligned_style_is_local_to_cell() -> None:
+    left, right = convert_to_element(r"\begin{aligned}\scriptstyle a &= b\end{aligned}").findall(".//mtd")
+    assert left.findtext("mstyle[@scriptlevel='1']/mi") == "a"
+    assert right.find("mstyle") is None
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+def test_inner_table_does_not_shadow_macro(environment: str) -> None:
+    c = Converter()
+    c.convert(rf"\newcommand{{\{environment}}}{{x}}")
+    assert c.convert(rf"\{environment}+1") == convert("x+1")
+
+
+def test_failed_parse_leaves_parent_unchanged() -> None:
+    from xml.etree.ElementTree import Element
+
+    parent = Element("div")
+    with pytest.raises(MissingEndError):
+        convert(r"\begin{aligned}a &= b", parent=parent)
+    assert len(parent) == 0
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize("start", ["[A,B]", "[l]", "[x]", "[t+1]", "[t", "["])
+def test_bracket_at_start_is_content(environment: str, start: str) -> None:
+    table = convert_to_element(rf"\begin{{{environment}}}{start}x\\y\end{{{environment}}}").find(".//mtable")
+    assert table is not None
+    assert table.get("align") is None
+    assert [unescape("".join(row.itertext())) for row in table] == [f"{start}x", "y"]
+
+
+@pytest.mark.parametrize("environment", ["aligned", "gathered"])
+@pytest.mark.parametrize("body", ["", "[", "[t", "[t]"])
+def test_short_body_keeps_following_content(environment: str, body: str) -> None:
+    element = convert_to_element(rf"\begin{{{environment}}}{body}\end{{{environment}}}xyz")
+    assert "".join(element.itertext()).endswith("xyz")
+
+
+@pytest.mark.parametrize("ending", ["", r"\\", r"\cr"])
+@pytest.mark.parametrize(
+    ("content", "align"),
+    [
+        (r"\hfil b", "right"),
+        (r"b \hfil", "left"),
+        (r"\hfil b \hfil", None),
+        (r"\hfil {b}", "right"),
+        (r"{b} \hfil", "left"),
+        (r"\hfil {b} \hfil", None),
+    ],
+)
+def test_hfil_aligns_last_cell(content: str, align: str | None, ending: str) -> None:
+    cells = convert_to_element(rf"\begin{{matrix}}a & {content}{ending}\end{{matrix}}").findall(".//mtd")
+    assert [cell.get("columnalign") for cell in cells] == [None, align]
+
+
+@pytest.mark.parametrize("cell", ["b", "{b}"])
+@pytest.mark.parametrize(("rule", "line"), [(r"\hline", "solid"), (r"\hdashline", "dashed")])
+def test_rule_after_row(cell: str, rule: str, line: str) -> None:
+    table = convert_to_element(rf"\begin{{matrix}}a \\ {cell} \\ {rule} c\end{{matrix}}").find(".//mtable")
+    assert table is not None
+    assert table.get("rowlines") == f"none {line}"
 
 
 def test_equation_counter_persists() -> None:
