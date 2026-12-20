@@ -369,6 +369,15 @@ from latex2mathml.exceptions import (
         pytest.param(r"\mathop{x}", id="mathop"),
         pytest.param(r"\mathord{x}", id="mathord"),
         pytest.param(r"\mathrel{=}", id="mathrel"),
+        pytest.param(r"\mathpunct{,}", id="mathpunct"),
+        pytest.param(r"\mathopen{(}", id="mathopen"),
+        pytest.param(r"\mathclose{)}", id="mathclose"),
+        pytest.param(r"\mathbin{a+b}", id="mathbin-multiple-tokens"),
+        pytest.param(r"\class{sum}\mathbin{a+b}", id="class-mathbin-multiple-tokens"),
+        pytest.param(r"\mathbin{\class{plus}{+}}", id="mathbin-class"),
+        pytest.param(r"\mathpunct{\mathbin{,}}", id="mathpunct-of-mathbin"),
+        pytest.param(r"\sideset{}{'}\mathop{\det}", id="sideset-mathop"),
+        pytest.param(r"a \mathbin{\diamond} b", id="issue-705"),
         pytest.param(r"\unicode{x263A}", id="unicode"),
         pytest.param(r"\verb|hello world|", id="verb"),
         pytest.param(r"x^2 \tag{1}", id="tag"),
@@ -636,6 +645,17 @@ def test_rule_after_row(cell: str, rule: str, line: str) -> None:
     table = convert_to_element(rf"\begin{{matrix}}a \\ {cell} \\ {rule} c\end{{matrix}}").find(".//mtable")
     assert table is not None
     assert table.get("rowlines") == f"none {line}"
+
+
+@pytest.mark.parametrize(
+    "command", [r"\mathbin", r"\mathclose", r"\mathop", r"\mathopen", r"\mathord", r"\mathpunct", r"\mathrel"]
+)
+@pytest.mark.parametrize("argument", [r"{\diamond}", r"\diamond", r"{{\diamond}}", r"{\rm d}", "{2}", r"{\text{if}}"])
+def test_math_class_of_one_token_is_one_token_element(command: str, argument: str) -> None:
+    # MathML token elements such as <mo> and <mi> hold only text
+    (element,) = convert_to_element(command + argument)[0]
+    assert element.tag in ("mi", "mo")
+    assert len(element) == 0
 
 
 def test_equation_counter_persists() -> None:
