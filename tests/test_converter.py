@@ -376,6 +376,10 @@ from latex2mathml.exceptions import (
         pytest.param(r"\class{sum}\mathbin{a+b}", id="class-mathbin-multiple-tokens"),
         pytest.param(r"\mathbin{\class{plus}{+}}", id="mathbin-class"),
         pytest.param(r"\mathpunct{\mathbin{,}}", id="mathpunct-of-mathbin"),
+        pytest.param(r"\mathbin{\mathpunct{,}}", id="mathbin-of-mathpunct"),
+        pytest.param(r"\mathrel{\mathbin{=}}", id="mathrel-of-mathbin"),
+        pytest.param(r"\mathord{(}", id="mathord-of-operator"),
+        pytest.param(r"a \mathbin{} b", id="mathbin-empty"),
         pytest.param(r"\sideset{}{'}\mathop{\det}", id="sideset-mathop"),
         pytest.param(r"a \mathbin{\diamond} b", id="issue-705"),
         pytest.param(r"\unicode{x263A}", id="unicode"),
@@ -650,7 +654,9 @@ def test_rule_after_row(cell: str, rule: str, line: str) -> None:
 @pytest.mark.parametrize(
     "command", [r"\mathbin", r"\mathclose", r"\mathop", r"\mathopen", r"\mathord", r"\mathpunct", r"\mathrel"]
 )
-@pytest.mark.parametrize("argument", [r"{\diamond}", r"\diamond", r"{{\diamond}}", r"{\rm d}", "{2}", r"{\text{if}}"])
+@pytest.mark.parametrize(
+    "argument", [r"{\diamond}", r"\diamond", r"{{\diamond}}", r"{\rm d}", "{2}", r"{\text{if}}", r"{\class{plus}{+}}"]
+)
 def test_math_class_of_one_token_is_one_token_element(command: str, argument: str) -> None:
     # MathML token elements such as <mo> and <mi> hold only text
     (element,) = convert_to_element(command + argument)[0]

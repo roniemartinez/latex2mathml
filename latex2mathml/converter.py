@@ -59,6 +59,23 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
+# the attributes that only <mo> takes, not <mi>
+OPERATOR_ATTRIBUTES = frozenset(
+    (
+        "accent",
+        "fence",
+        "form",
+        "largeop",
+        "lspace",
+        "maxsize",
+        "minsize",
+        "movablelimits",
+        "rspace",
+        "separator",
+        "stretchy",
+        "symmetric",
+    )
+)
 MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
@@ -418,12 +435,21 @@ class Converter:
         content = group
         while len(content) == 1 and content[0].tag == "mrow" and not content[0].attrib:
             content = content[0]
+        # a wrapper such as \class{plus}{+} passes its attributes on to the token, the outer ones winning
+        token = content
+        inherited: dict[str, str] = {}
+        while len(token) == 1 and token[0].tag in ("mrow", "mi", "mn", "mo", "mtext"):
+            token = token[0]
+            inherited = {**token.attrib, **inherited}
         attributes = node.attributes or {}
-        # a token element such as <mo> holds only text, so only a one-token argument becomes the class's element
-        if len(content) == 1 and content[0].tag in ("mi", "mn", "mo", "mtext"):
+        # a token element such as <mo> holds only text, so only one token, or none, becomes the class's element
+        if len(token) == 0:
             tag, class_attributes = commands.CONVERSION_MAP[node.token]
-            element = SubElement(parent, tag, {**content[0].attrib, **class_attributes, **attributes})
-            element.text = content[0].text
+            # the outer class sets the spacing and separator, and an <mi> takes no operator attributes such as stretchy
+            dropped = OPERATOR_ATTRIBUTES if tag == "mi" else ("lspace", "rspace", "separator")
+            inherited = {key: value for key, value in inherited.items() if key not in dropped}
+            element = SubElement(parent, tag, {**inherited, **class_attributes, **attributes})
+            element.text = token.text
         else:
             SubElement(parent, "mrow", attributes).extend(content)
 
