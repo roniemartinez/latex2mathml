@@ -59,6 +59,23 @@ OPERATORS = frozenset(
         r"\varsupsetneqq",
     )
 )
+# the attributes that only <mo> takes, not <mi>
+OPERATOR_ATTRIBUTES = frozenset(
+    (
+        "accent",
+        "fence",
+        "form",
+        "largeop",
+        "lspace",
+        "maxsize",
+        "minsize",
+        "movablelimits",
+        "rspace",
+        "separator",
+        "stretchy",
+        "symmetric",
+    )
+)
 MATH_MODE_PATTERN = re.compile(r"\\\$|\$|\\?[^\\$]+")
 NUMBER_PATTERN = re.compile(r"\d+(\.\d+)?")
 MOVABLE_LIMIT_TEXTS = {
@@ -233,6 +250,8 @@ class Converter:
             elif token == commands.RULE:
                 attrs = node.attributes or {}
                 SubElement(parent, "mspace", mathbackground="black", width=attrs["width"], height=attrs["height"])
+            elif token in commands.MATH_CLASS_TOKENS:
+                self._convert_math_class(node, parent, _font)
             elif token in commands.CONVERSION_MAP or token in (commands.MOD, commands.PMOD, commands.POD):
                 self._convert_command(node, parent, _font)
             elif token in commands.LOCAL_FONTS and node.children is not None:
@@ -409,6 +428,30 @@ class Converter:
             SubElement(element, "mo", stretchy="false").text = "&#x27E9;"
 
         self._append_delimiter_element(node, parent, is_prefix=False)
+
+    def _convert_math_class(self, node: Node, parent: Element, font: Optional[dict[str, Optional[str]]] = None) -> None:
+        group = Element("mrow")
+        self._convert_group(iter(node.children or ()), group, font)
+        content = group
+        while len(content) == 1 and content[0].tag == "mrow" and not content[0].attrib:
+            content = content[0]
+        # a wrapper such as \class{plus}{+} passes its attributes on to the token, the outer ones winning
+        token = content
+        inherited: dict[str, str] = {}
+        while len(token) == 1 and token[0].tag in ("mrow", "mi", "mn", "mo", "mtext"):
+            token = token[0]
+            inherited = {**token.attrib, **inherited}
+        attributes = node.attributes or {}
+        # a token element such as <mo> holds only text, so only one token, or none, becomes the class's element
+        if len(token) == 0:
+            tag, class_attributes = commands.CONVERSION_MAP[node.token]
+            # the outer class sets the spacing and separator, and an <mi> takes no operator attributes such as stretchy
+            dropped = OPERATOR_ATTRIBUTES if tag == "mi" else ("lspace", "rspace", "separator")
+            inherited = {key: value for key, value in inherited.items() if key not in dropped}
+            element = SubElement(parent, tag, {**inherited, **class_attributes, **attributes})
+            element.text = token.text
+        else:
+            SubElement(parent, "mrow", attributes).extend(content)
 
     def _append_delimiter_element(self, node: Node, parent: Element, is_prefix: bool) -> None:
         delimiter_index = 0 if is_prefix else 1

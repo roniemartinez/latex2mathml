@@ -344,6 +344,9 @@ STRUT = r"\strut"
 VCENTER = r"\vcenter"
 VPHANTOM = r"\vphantom"
 
+# the math class commands that convert to a token element (\mathinner converts to <mpadded>)
+MATH_CLASS_TOKENS = (MATHBIN, MATHCLOSE, MATHOP, MATHOPEN, MATHORD, MATHPUNCT, MATHREL)
+
 MATH_NON_FONT_COMMANDS = (
     MATHRING,
     MATHBIN,
