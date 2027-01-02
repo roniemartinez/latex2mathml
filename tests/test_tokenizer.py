@@ -24,6 +24,13 @@ from latex2mathml.tokenizer import tokenize
         ),
         pytest.param(r"\alpha\beta", [r"\alpha", r"\beta"], id="symbols"),
         pytest.param(r"\frac2x", [r"\frac", "2", "x"], id="symbols-appended-with-number"),
+        pytest.param(r"\unicode9786", [r"\unicode", "9", "786"], id="issue-680-unicode-unbraced-digits"),
+        pytest.param(r"\unicode 65", [r"\unicode", "6", "5"], id="issue-680-unicode-space-then-digits"),
+        pytest.param(r"\unicode9.5", [r"\unicode", "9", ".5"], id="issue-680-unicode-unbraced-decimal"),
+        pytest.param(r"\unicode.5", [r"\unicode", ".", "5"], id="issue-680-unicode-unbraced-dot"),
+        pytest.param(r"\unicode-1em", [r"\unicode", "-", "1em"], id="issue-680-unicode-unbraced-dimension"),
+        pytest.param(r"\unicode{9786}", [r"\unicode", "{", "9786", "}"], id="issue-680-unicode-braced-digits"),
+        pytest.param(r"\unicodex41", [r"\unicodex", "41"], id="issue-680-longer-command-name"),
         pytest.param(
             r"\begin{matrix}a & b \\ c & d \end{matrix}",
             [r"\begin{matrix}", "a", "&", "b", r"\\", "c", "&", "d", r"\end{matrix}"],
