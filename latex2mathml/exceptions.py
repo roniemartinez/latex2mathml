@@ -1,46 +1,50 @@
-class NumeratorNotFoundError(Exception):
+class LaTeX2MathMLError(Exception):
     pass
 
 
-class DenominatorNotFoundError(Exception):
+class NumeratorNotFoundError(LaTeX2MathMLError):
     pass
 
 
-class ExtraLeftOrMissingRightError(Exception):
+class DenominatorNotFoundError(LaTeX2MathMLError):
     pass
 
 
-class MissingSuperScriptOrSubscriptError(Exception):
+class ExtraLeftOrMissingRightError(LaTeX2MathMLError):
     pass
 
 
-class DoubleSubscriptsError(Exception):
+class MissingSuperScriptOrSubscriptError(LaTeX2MathMLError):
     pass
 
 
-class DoubleSuperscriptsError(Exception):
+class DoubleSubscriptsError(LaTeX2MathMLError):
     pass
 
 
-class NoAvailableTokensError(Exception):
+class DoubleSuperscriptsError(LaTeX2MathMLError):
     pass
 
 
-class InvalidStyleForGenfracError(Exception):
+class NoAvailableTokensError(LaTeX2MathMLError):
     pass
 
 
-class MissingEndError(Exception):
+class InvalidStyleForGenfracError(LaTeX2MathMLError):
     pass
 
 
-class InvalidAlignmentError(Exception):
+class MissingEndError(LaTeX2MathMLError):
     pass
 
 
-class InvalidWidthError(Exception):
+class InvalidAlignmentError(LaTeX2MathMLError):
     pass
 
 
-class LimitsMustFollowMathOperatorError(Exception):
+class InvalidWidthError(LaTeX2MathMLError):
+    pass
+
+
+class LimitsMustFollowMathOperatorError(LaTeX2MathMLError):
     pass
